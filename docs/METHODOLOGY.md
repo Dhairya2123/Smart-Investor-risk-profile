@@ -117,3 +117,11 @@ Automated tests cover the 53-question structure, monotonic scoring (a more cauti
 
 ## Dry-period, sector and scorecard analysis
 See DRY_PERIODS.md. These are research context; they do not change the risk profile (min of capacity and tolerance).
+
+
+## Portfolio builder
+Amount (lump sum and/or SIP) x allocation x category mix gives rupee amounts per fund category. Projections use editable per-category
+planning assumptions (net of fund expenses, before tax), not forecasts or the past returns of any scheme. Base case compounds each category
+monthly at its assumed return; the low/high cases shift every category's return by portfolio volatility / sqrt(years), so the typical
+range narrows with time. Portfolio volatility uses simple correlations (equity-equity 0.85, debt-debt 0.60, equity-debt 0.10, cash 0).
+No withdrawals, tax or rebalancing. Low/high are NOT worst/best cases; a stress line shows a 30% equity fall.
