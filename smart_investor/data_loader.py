@@ -7,6 +7,7 @@ only and must never be read as real fund performance.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,20 @@ def search_schemes(query: str, timeout: int = 15) -> list[dict]:
     return r.json()
 
 
+def _read_meta(path: Path, scheme_code) -> dict:
+    """Cached scheme info (JSON; older caches held just the name)."""
+    if not path.exists():
+        return {"name": str(scheme_code), "category": "", "fund_house": ""}
+    raw = path.read_text().strip()
+    try:
+        d = json.loads(raw)
+        if isinstance(d, dict):
+            return {"name": d.get("name", str(scheme_code)), "category": d.get("category", ""), "fund_house": d.get("fund_house", "")}
+    except ValueError:
+        pass
+    return {"name": raw or str(scheme_code), "category": "", "fund_house": ""}
+
+
 def fetch_nav(scheme_code: int | str, timeout: int = 20, use_cache: bool = True) -> tuple[pd.Series, dict]:
     """Return (NAV series, meta). Caches the raw response as CSV in data/."""
     import requests
@@ -31,8 +46,8 @@ def fetch_nav(scheme_code: int | str, timeout: int = 20, use_cache: bool = True)
     meta_cache = CACHE_DIR / f"meta_{scheme_code}.txt"
     if use_cache and cache.exists():
         s = pd.read_csv(cache, index_col=0, parse_dates=True).iloc[:, 0]
-        name = meta_cache.read_text().strip() if meta_cache.exists() else str(scheme_code)
-        return s, {"name": name, "source": "mfapi.in (cached)", "last_updated": s.index[-1].date()}
+        info = _read_meta(meta_cache, scheme_code)
+        return s, {**info, "source": "mfapi.in (cached)", "last_updated": s.index[-1].date()}
     r = requests.get(MFAPI_SCHEME.format(code=scheme_code), timeout=timeout)
     r.raise_for_status()
     j = r.json()
@@ -42,10 +57,10 @@ def fetch_nav(scheme_code: int | str, timeout: int = 20, use_cache: bool = True)
     s = df.dropna().drop_duplicates("date").set_index("date")["nav"].sort_index()
     CACHE_DIR.mkdir(exist_ok=True)
     s.to_csv(cache)
-    meta_cache.write_text(j.get("meta", {}).get("scheme_name", str(scheme_code)))
-    meta = {"name": j.get("meta", {}).get("scheme_name", str(scheme_code)),
-            "category": j.get("meta", {}).get("scheme_category", ""),
-            "source": "mfapi.in", "last_updated": s.index[-1].date()}
+    m = j.get("meta", {})
+    info = {"name": m.get("scheme_name", str(scheme_code)), "category": m.get("scheme_category", ""), "fund_house": m.get("fund_house", "")}
+    meta_cache.write_text(json.dumps(info))
+    meta = {**info, "source": "mfapi.in", "last_updated": s.index[-1].date()}
     return s, meta
 
 

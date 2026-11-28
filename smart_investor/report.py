@@ -151,3 +151,21 @@ def scorecard_section(scores: pd.DataFrame, flag_map: dict[str, list[str]], data
         L.append("\nCaveats:")
         L += [f"- {k}: {'; '.join(v)}" for k, v in flag_map.items()]
     return "\n".join(L)
+
+
+def portfolio_section(profile: str, hold: pd.DataFrame, proj: pd.DataFrame, lump: float, monthly: float) -> str:
+    h = hold[["Category", "Sleeve", "Weight", "Lump sum (₹)", "Monthly SIP (₹)"]].copy()
+    h["Weight"] = h["Weight"].map(lambda x: f"{x:.1%}")
+    for c in ("Lump sum (₹)", "Monthly SIP (₹)"):
+        h[c] = h[c].map(lambda x: f"₹{x:,.0f}")
+    q = proj[["Horizon (years)", "Invested (₹)", "Low case (₹)", "Base case (₹)", "High case (₹)", "Base value in today's money (₹)"]].copy()
+    for c in q.columns[1:]:
+        q[c] = q[c].map(lambda x: f"₹{x:,.0f}")
+    return "\n".join([
+        "## Illustrative portfolio and projected values",
+        f"Amount: lump sum {_inr(lump)}" + (f" plus {_inr(monthly)} a month" if monthly else "") + f", split for the {profile} profile into fund CATEGORIES to research.",
+        md_table(h),
+        "\nIllustrative values at each horizon (before tax; assumed returns are planning assumptions, not forecasts or past returns of any scheme; "
+        "no withdrawals or rebalancing). The low and high cases are a typical range, not a worst or best case.",
+        md_table(q),
+    ])
