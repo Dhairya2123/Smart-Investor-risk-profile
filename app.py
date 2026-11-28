@@ -18,6 +18,7 @@ from smart_investor import scheme_catalog as sch
 from smart_investor import scorecard as sc
 from smart_investor import sector_analysis as sa
 from smart_investor import technicals as tech
+from smart_investor import theme
 from smart_investor.export import build_bundle
 from smart_investor.funds_catalog import VERIFY_NOTE, hybrid_alternatives, profile_matrix, shortlist
 from smart_investor.goal import assess_goal
@@ -28,9 +29,12 @@ from smart_investor.risk_engine import PROFILES, assess
 from smart_investor.samples import PERSONAS_FULL
 
 st.set_page_config(page_title="Smart Investor Risk Profile", page_icon="📊", layout="wide")
-st.title("📊 Smart Investor Risk Profile")
-st.caption("Risk tolerance · Risk capacity · Risk required · Lifestyle & financial context")
-st.info(DISCLAIMER)
+theme.apply(st)
+st.markdown(theme.hero_html("Smart Investor Risk Profile",
+                            "Understand your risk tolerance, capacity and the return your goal needs, then explore fund categories, sectors and portfolio scenarios.",
+                            ["53-question profile", "Goal & crash scenarios", "Sector dry periods", "Fund scorecard", "Educational · not advice"]),
+            unsafe_allow_html=True)
+st.markdown(theme.note_html(DISCLAIMER), unsafe_allow_html=True)
 
 (tab_q, tab_p, tab_g, tab_c, tab_fc, tab_pb, tab_f, tab_s, tab_sc, tab_r, tab_h) = st.tabs(
     ["1 Questionnaire", "2 Assessment", "3 Goal & allocation", "4 Crash scenarios", "5 Fund categories", "6 Portfolio builder",
@@ -230,17 +234,15 @@ else:
     # ------------------------------------------------------------------ 2. Assessment (Section 8)
     with tab_p:
         st.subheader(f"Overall risk profile: {risk.profile}" + ("  (provisional)" if risk.provisional else ""))
-        m1, m2, m3, m4 = st.columns(4)
-        for col, label, score, lvl, tip in (
-                (m1, "Risk tolerance", risk.tolerance, risk.tolerance_level, "Emotional willingness to accept volatility"),
-                (m2, "Risk capacity", risk.capacity, risk.capacity_level, "Financial ability to absorb losses"),
-                (m3, "Risk required", risk.required, risk.required_level, "Risk implied by your goal"),
-                (m4, "Overall", risk.overall, risk.profile, "Lower of capacity and tolerance")):
-            col.metric(label, f"{score:.0f}", help=tip)
-            col.caption(f"**{lvl}**")
+        st.markdown(theme.kpi_cards_html([
+            {"label": "Risk tolerance", "score": risk.tolerance, "level": risk.tolerance_level, "sub": "Willingness to accept volatility"},
+            {"label": "Risk capacity", "score": risk.capacity, "level": risk.capacity_level, "sub": "Ability to absorb losses"},
+            {"label": "Risk required", "score": risk.required, "level": risk.required_level, "sub": "Risk implied by your goal"},
+            {"label": "Overall", "score": risk.overall, "level": risk.profile, "sub": "Lower of capacity and tolerance", "hero": True}]),
+            unsafe_allow_html=True)
         fig = go.Figure(go.Bar(x=["Tolerance", "Capacity", "Required by goal", "Overall (drives profile)"],
                                y=[risk.tolerance, risk.capacity, risk.required, risk.overall],
-                               marker_color=["#61a5c2", "#2a6f97", "#e09f3e", "#1b4332"]))
+                               marker_color=[theme.TEAL_LIGHT, theme.TEAL, theme.AMBER, theme.NAVY]))
         fig.update_layout(yaxis=dict(range=[0, 100], title="Score (0-100)"), height=300, margin=dict(t=20))
         st.plotly_chart(fig, width="stretch")
         st.markdown("**Scale:** " + " → ".join(f"**{p}**" if p == risk.profile else p for p in PROFILES))
@@ -290,7 +292,7 @@ else:
         g1, g2 = st.columns(2)
         with g1:
             pie = px.pie(names=["Equity", "Debt", "Cash"], values=[alloc.equity, alloc.debt, alloc.cash], hole=0.5,
-                         color_discrete_sequence=["#2a6f97", "#61a5c2", "#bfd7ea"])
+                         color_discrete_sequence=[theme.TEAL, theme.TEAL_LIGHT, "#CCEBE7"])
             pie.update_layout(height=300, margin=dict(t=10, b=10))
             st.plotly_chart(pie, width="stretch")
             st.metric("Assumed portfolio return (annual)", f"{ret:.1%}")
@@ -302,7 +304,7 @@ else:
             st.write(f"Target ₹{goal.goal_amount:,.0f} today" + (f" → **₹{feas.target:,.0f}** in {goal.horizon_years:g} years at "
                      f"{goal.inflation_rate:.1%} inflation" if goal.inflation_linked else " (fixed)"))
             bar = go.Figure(go.Bar(x=["Pessimistic", "Base", "Optimistic"], y=[feas.pessimistic_value, feas.base_value, feas.optimistic_value],
-                                   marker_color=["#bfd7ea", "#2a6f97", "#61a5c2"]))
+                                   marker_color=["#CCEBE7", theme.TEAL, theme.TEAL_LIGHT]))
             bar.add_hline(y=feas.target, line_dash="dash", annotation_text="Target")
             bar.update_layout(height=280, yaxis_title="Value at goal date (₹)", margin=dict(t=20))
             st.plotly_chart(bar, width="stretch")
@@ -339,7 +341,7 @@ else:
         if warn:
             st.warning(warn)
         crashes = crash_mod.crash_table(pf_value, alloc, debt_shock=debt_shock)
-        cb = go.Figure(go.Bar(x=[f"-{c.equity_shock:.0%} equity" for c in crashes], y=[c.end_value for c in crashes], marker_color="#2a6f97"))
+        cb = go.Figure(go.Bar(x=[f"-{c.equity_shock:.0%} equity" for c in crashes], y=[c.end_value for c in crashes], marker_color=theme.TEAL))
         cb.add_hline(y=pf_value, line_dash="dash", annotation_text="Starting value")
         cb.update_layout(height=280, yaxis_title="Portfolio value (₹)", margin=dict(t=20))
         st.plotly_chart(cb, width="stretch")
@@ -424,8 +426,8 @@ with tab_pb:
         fan = pb.fan(hold, 10, cat_a)
         fg = go.Figure()
         fg.add_scatter(x=fan["Year"], y=fan["High"], name="High case", line=dict(width=0))
-        fg.add_scatter(x=fan["Year"], y=fan["Low"], name="Typical range", fill="tonexty", line=dict(width=0), fillcolor="rgba(42,111,151,0.25)")
-        fg.add_scatter(x=fan["Year"], y=fan["Base"], name="Base case", line=dict(color="#2a6f97"))
+        fg.add_scatter(x=fan["Year"], y=fan["Low"], name="Typical range", fill="tonexty", line=dict(width=0), fillcolor="rgba(15,118,110,0.18)")
+        fg.add_scatter(x=fan["Year"], y=fan["Base"], name="Base case", line=dict(color=theme.TEAL))
         fg.add_scatter(x=fan["Year"], y=fan["Invested"], name="Amount invested", line=dict(dash="dash", color="grey"))
         fg.update_layout(title="Projected value over 10 years", xaxis_title="Years", yaxis_title="₹", height=340, margin=dict(t=40))
         st.plotly_chart(fg, width="stretch")
@@ -539,7 +541,7 @@ with tab_s:
                              "Depth": f"{r['depth']:.0%}", "Status": "Still below peak" if r["ongoing"] else "Recovered"})
         if rows:
             tl = px.timeline(pd.DataFrame(rows), x_start="Start", x_end="Finish", y="Sector", color="Status", hover_data=["Depth"],
-                             color_discrete_map={"Recovered": "#8ab6d6", "Still below peak": "#c0392b"})
+                             color_discrete_map={"Recovered": theme.TEAL_LIGHT, "Still below peak": theme.RED})
             tl.update_layout(height=120 + 40 * len(s_navs), margin=dict(t=20))
             st.plotly_chart(tl, width="stretch")
         else:
@@ -582,7 +584,7 @@ with tab_s:
         fig.update_layout(title=f"{pick}: {win}Y rolling return; shaded = below inflation", yaxis_tickformat=".0%", height=320, margin=dict(t=40))
         st.plotly_chart(fig, width="stretch")
         dd = fa.drawdown_series(sel)
-        dfig = go.Figure(go.Scatter(x=dd.index, y=dd, fill="tozeroy", line_color="#c0392b"))
+        dfig = go.Figure(go.Scatter(x=dd.index, y=dd, fill="tozeroy", line_color=theme.RED))
         dfig.update_layout(title="Drawdown from previous high", yaxis_tickformat=".0%", height=260, margin=dict(t=40))
         st.plotly_chart(dfig, width="stretch")
         with st.expander("Technical trend (context only, not scored)"):

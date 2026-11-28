@@ -95,3 +95,6 @@ With "Live from mfapi.in", the Fund comparison, Sectors and Fund scorecard tabs 
 (Direct/Regular) and name, then pick any number of schemes; picks are kept when you change filters. Filters are inferred from scheme
 names (mfapi.in's list gives only code and name); the AMFI category and fund house are shown for each loaded scheme. The scheme list is
 cached in data/schemes.json for 7 days. If it cannot be loaded, the app falls back to name search.
+
+## Look and feel
+Styling lives in `smart_investor/theme.py` (palette, CSS, header, score cards, default chart template) and `.streamlit/config.toml` (base theme). Change the colour constants at the top of `theme.py` to re-skin the whole app.
