@@ -24,9 +24,10 @@ In the app, open the Questionnaire tab, either answer the questions or pick a fi
 | 3 Goal & allocation | Inflation-adjusted goal feasibility, alternatives if short, illustrative allocation, editable assumptions |
 | 4 Crash scenarios | Hypothetical falls, comparison with your stated tolerable decline, estimated impact on the goal |
 | 5 Fund categories | Which fund categories (and example schemes to research) fit the profile, with portfolio weights |
-| 6 Fund comparison | CAGR, volatility, Sharpe, drawdown, beta, rolling returns on sample, live (mfapi.in) or uploaded NAVs |
-| 7 Report & export | Markdown report and Power BI CSV bundle; optional "Save this run" |
-| 8 History | Saved runs (scores only) |
+| 6 Portfolio builder | Enter a lump sum and/or SIP; get rupee amounts by fund category and illustrative low/base/high values at 1, 3, 5 and 10 years (editable assumptions) |
+| 7 Fund comparison | CAGR, volatility, Sharpe, drawdown, beta, rolling returns on sample, live (mfapi.in) or uploaded NAVs |
+| 10 Report & export | Markdown report and Power BI CSV bundle; optional "Save this run" |
+| 11 History | Saved runs (scores only) |
 
 ## Structure
 
@@ -85,6 +86,12 @@ fund metrics, NAV history, rolling returns) plus `README.txt` with import steps 
 
 
 ## Dry-period, sector and scorecard tabs
-* **7 Sectors & dry periods**: underwater episodes, dry spells, calendar-year heatmap, rotation ranks, correlation, trend context, and notes against your horizon and tolerable decline.
-* **8 Fund scorecard**: within-category percentile ranking from NAV metrics plus factsheet inputs you enter.
+* **8 Sectors & dry periods**: underwater episodes, dry spells, calendar-year heatmap, rotation ranks, correlation, trend context, and notes against your horizon and tolerable decline.
+* **9 Fund scorecard**: within-category percentile ranking from NAV metrics plus factsheet inputs you enter.
 * Report and Power BI export include both when loaded. See `docs/DRY_PERIODS.md`. Sample data here is synthetic.
+
+## Picking live funds
+With "Live from mfapi.in", the Fund comparison, Sectors and Fund scorecard tabs let you filter all schemes by AMC, category, sector/theme, plan
+(Direct/Regular) and name, then pick any number of schemes; picks are kept when you change filters. Filters are inferred from scheme
+names (mfapi.in's list gives only code and name); the AMFI category and fund house are shown for each loaded scheme. The scheme list is
+cached in data/schemes.json for 7 days. If it cannot be loaded, the app falls back to name search.

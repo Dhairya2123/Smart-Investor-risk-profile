@@ -13,6 +13,8 @@ from smart_investor import dry_periods as dp
 from smart_investor import data_loader as dl
 from smart_investor import fund_analytics as fa
 from smart_investor import persistence
+from smart_investor import portfolio_builder as pb
+from smart_investor import scheme_catalog as sch
 from smart_investor import scorecard as sc
 from smart_investor import sector_analysis as sa
 from smart_investor import technicals as tech
@@ -21,7 +23,7 @@ from smart_investor.funds_catalog import VERIFY_NOTE, hybrid_alternatives, profi
 from smart_investor.goal import assess_goal
 from smart_investor.questionnaire import (ALL_QUESTIONS, PREFERRED_EQUITY, SECTIONS, TOLERABLE_DECLINE, InvestorInputs,
                                           ValidationError, missing_questions)
-from smart_investor.report import DISCLAIMER, build_report, scorecard_section, sector_section
+from smart_investor.report import DISCLAIMER, build_report, portfolio_section, scorecard_section, sector_section
 from smart_investor.risk_engine import PROFILES, assess
 from smart_investor.samples import PERSONAS_FULL
 
@@ -30,9 +32,9 @@ st.title("📊 Smart Investor Risk Profile")
 st.caption("Risk tolerance · Risk capacity · Risk required · Lifestyle & financial context")
 st.info(DISCLAIMER)
 
-(tab_q, tab_p, tab_g, tab_c, tab_fc, tab_f, tab_s, tab_sc, tab_r, tab_h) = st.tabs(
-    ["1 Questionnaire", "2 Assessment", "3 Goal & allocation", "4 Crash scenarios", "5 Fund categories",
-     "6 Fund comparison", "7 Sectors & dry periods", "8 Fund scorecard", "9 Report & export", "10 History"])
+(tab_q, tab_p, tab_g, tab_c, tab_fc, tab_pb, tab_f, tab_s, tab_sc, tab_r, tab_h) = st.tabs(
+    ["1 Questionnaire", "2 Assessment", "3 Goal & allocation", "4 Crash scenarios", "5 Fund categories", "6 Portfolio builder",
+     "7 Fund comparison", "8 Sectors & dry periods", "9 Fund scorecard", "10 Report & export", "11 History"])
 if "session_id" not in st.session_state:
     st.session_state["session_id"] = persistence.new_session_id()
 
@@ -40,6 +42,17 @@ QKEY = "q_{}".format
 
 
 # ------------------------------------------------------------------ reusable data-source picker
+@st.cache_data(ttl=86400, show_spinner="Loading the full scheme list from mfapi.in (first time only, can take a minute)...")
+def _cached_catalog():
+    return sch.load_catalog(dl.CACHE_DIR / "schemes.json")
+
+
+def get_catalog():
+    try:
+        return _cached_catalog()
+    except Exception:
+        return None
+
 def pick_data(prefix: str, kind: str):
     """Data-source UI shared by the fund and sector tabs. kind = 'fund' or 'sector'. Returns navs, bench, meta, note."""
     label = "sector proxies (sector index funds / ETFs)" if kind == "sector" else "funds"
@@ -51,31 +64,56 @@ def pick_data(prefix: str, kind: str):
         note = "SYNTHETIC demo data - not real performance."
         st.warning(note)
     elif source.startswith("Live"):
-        hint = ("Search a sector proxy, e.g. 'nifty bank index direct growth'. Search terms for common sectors are listed under the chart."
-                if kind == "sector" else "Search scheme name (e.g. 'nifty 50 index direct growth')")
-        q = st.text_input(hint, key=f"{prefix}_q")
-        store = st.session_state.setdefault(f"{prefix}_store", {})   # label -> scheme code, kept across searches
-        if q or store:
+        hint = ("Search a sector proxy, e.g. 'nifty bank index direct growth'" if kind == "sector"
+                else "Search scheme name (e.g. 'nifty 50 index direct growth')")
+        store = st.session_state.setdefault(f"{prefix}_store", {})   # label -> scheme code, kept across filter changes
+        cat = get_catalog()
+        opts = {}
+        if cat is not None:
+            st.caption("Filter by AMC, category and sector, then pick schemes. Filters are inferred from scheme NAMES, so check the AMFI "
+                       "category shown in 'Your selection'. Picks are kept when you change filters, and flow into the analysis below.")
+            r1, r2, r3 = st.columns(3)
+            f_amc = r1.selectbox("AMC (fund house)", [sch.ALL] + sorted(cat["amc"].unique()), key=f"{prefix}_amc")
+            f_cat = r2.selectbox("Category", [sch.ALL] + sorted(cat["category"].unique()), key=f"{prefix}_cat")
+            f_sec = r3.selectbox("Sector / theme", [sch.ALL] + sorted(cat["sector"].unique()), key=f"{prefix}_sec_f")
+            r4, r5, r6 = st.columns([1, 1, 2])
+            f_plan = r4.radio("Plan", ["Direct", "Regular", "Both"], horizontal=True, key=f"{prefix}_plan")
+            f_growth = r5.checkbox("Growth option only", value=True, key=f"{prefix}_growth",
+                                   help="IDCW/bonus NAVs drop when money is paid out, which distorts return and drawdown figures.")
+            f_text = r6.text_input("Scheme name contains (e.g. 'small cap')", key=f"{prefix}_text")
+            res = sch.filter_catalog(cat, f_amc, f_cat, f_sec, f_plan, f_growth, f_text)
+            shown = res.head(300)
+            st.caption(f"{len(res):,} schemes match" + (" - showing the first 300, narrow the filters to see others." if len(res) > 300 else "."))
+            opts = {f"{r.name} ({r.code})": r.code for r in shown.itertuples()}
+        else:
+            st.warning("Could not load the full scheme list from mfapi.in, so filters are unavailable. Search by name instead.")
+            q = st.text_input(hint, key=f"{prefix}_q")
+            if q:
+                try:
+                    opts = {f"{f['schemeName']} ({f['schemeCode']})": f["schemeCode"] for f in dl.search_schemes(q)[:25]}
+                except Exception as e:
+                    st.error(f"Search failed ({e}). Use sample data or upload CSVs.")
+        all_opts = {**opts, **store}                      # earlier picks stay selectable whatever the filters
+        chosen = st.multiselect(f"Selected {label} (add from the matches above; picks are kept)", list(all_opts), key=f"{prefix}_pick")
+        st.session_state[f"{prefix}_store"] = {lab: all_opts[lab] for lab in chosen}
+        if all_opts:
             try:
-                opts = {}
-                if q:
-                    found = dl.search_schemes(q)[:25]
-                    opts = {f"{f['schemeName']} ({f['schemeCode']})": f["schemeCode"] for f in found}
-                all_opts = {**opts, **store}          # earlier picks stay selectable while you search for more
-                chosen = st.multiselect(f"Pick {label} (search again to add more; picks are kept)", list(all_opts),
-                                        key=f"{prefix}_pick")
-                st.session_state[f"{prefix}_store"] = {lab: all_opts[lab] for lab in chosen}
                 bq = st.text_input("Benchmark scheme (optional, e.g. a Nifty 50 index fund)", key=f"{prefix}_bq")
                 for lab in chosen:
                     s, m = dl.fetch_nav(all_opts[lab])
                     navs[m["name"]] = s
-                    meta[m["name"]] = {"category": m.get("category", "")}
+                    meta[m["name"]] = {"category": m.get("category", ""), "fund_house": m.get("fund_house", "")}
                 if bq:
                     bf = dl.search_schemes(bq)[:10]
                     if bf:
                         bl = st.selectbox("Benchmark match", [f"{f['schemeName']} ({f['schemeCode']})" for f in bf], key=f"{prefix}_bm")
                         bench, _ = dl.fetch_nav(bl.rsplit("(", 1)[1].rstrip(")"))
                 if navs:
+                    st.markdown("**Your selection** (AMC and category as reported by AMFI via mfapi.in)")
+                    st.dataframe(pd.DataFrame([{"Scheme": n, "Fund house": meta[n].get("fund_house", ""), "AMFI category": meta[n].get("category", ""),
+                                                "History (yrs)": round((s.index[-1] - s.index[0]).days / 365.25, 1),
+                                                "Latest NAV date": s.index[-1].date()} for n, s in navs.items()]),
+                                 width="stretch", hide_index=True)
                     note = "mfapi.in (AMFI NAVs); last NAV dates shown in table."
                 if kind == "fund":
                     st.caption("Expense ratio and holdings concentration are not in NAV data; enter them below.")
@@ -340,7 +378,70 @@ else:
             st.dataframe(profile_matrix(), width="stretch", hide_index=True)
         shortlist_df = sl
 
-    # ------------------------------------------------------------------ 6. Fund comparison
+# ------------------------------------------------------------------ 6. Portfolio builder
+with tab_pb:
+    st.subheader("Portfolio builder: how much to invest, and where it could go")
+    st.warning("Illustration only. Expected returns below are editable PLANNING ASSUMPTIONS, not forecasts and not the past returns of any scheme. "
+               "Real returns can be much lower (or negative), especially over 1-3 years. " + VERIFY_NOTE)
+    c1, c2, c3 = st.columns(3)
+    lump = c1.number_input("Lump sum to invest now (₹)", 0, 100_000_000, 500_000, 10_000, key="pb_lump")
+    sip = c2.number_input("Monthly SIP (₹, optional)", 0, 10_000_000, 0, 1_000, key="pb_sip")
+    pb_infl = c3.number_input("Inflation % (for today's-money values)", 0.0, 15.0, 6.0, 0.5, key="pb_infl") / 100
+    if risk is not None:
+        pb_profile = risk.profile
+        pb_alloc = alloc_mod.allocation_for(risk.profile, risk.liquidity_horizon)
+        st.caption(f"Mix for your {pb_profile} profile (investment horizon {risk.liquidity_horizon:g} years): equity {pb_alloc.equity:.0%} / "
+                   f"debt {pb_alloc.debt:.0%} / cash {pb_alloc.cash:.0%}.")
+    else:
+        d1, d2 = st.columns(2)
+        pb_profile = d1.selectbox("Risk profile (or complete the questionnaire to get yours)", list(PROFILES), index=2, key="pb_profile")
+        pb_h = d2.number_input("Investment horizon (years)", 1, 40, 10, key="pb_h")
+        pb_alloc = alloc_mod.allocation_for(pb_profile, float(pb_h))
+        st.caption(f"Mix: equity {pb_alloc.equity:.0%} / debt {pb_alloc.debt:.0%} / cash {pb_alloc.cash:.0%}.")
+    if lump + sip <= 0:
+        st.info("Enter a lump sum and/or a monthly SIP.")
+    else:
+        hold = pb.holdings(pb_profile, pb_alloc, float(lump), float(sip))
+        with st.expander("Assumed return and volatility per category (editable)"):
+            ed = hold[["key", "Category"]].copy()
+            ed["Expected return %"] = [pb.CATEGORY_ASSUMPTIONS[k][0] * 100 for k in ed["key"]]
+            ed["Volatility %"] = [pb.CATEGORY_ASSUMPTIONS[k][1] * 100 for k in ed["key"]]
+            ed = st.data_editor(ed.drop(columns=["key"]), hide_index=True, width="stretch", disabled=["Category"],
+                                key=f"pb_edit_{pb_profile}")
+            cat_a = {k: (float(r["Expected return %"]) / 100, max(float(r["Volatility %"]), 0.0) / 100)
+                     for k, (_, r) in zip(hold["key"], ed.iterrows())}
+        proj = pb.projection_table(hold, pb.HORIZONS, pb_infl, cat_a)
+        tbl = hold[["Category", "Sleeve", "Weight", "Lump sum (₹)", "Monthly SIP (₹)"]].copy()
+        st.markdown("**Where the money goes (fund categories to research)**")
+        st.dataframe(tbl.style.format({"Weight": "{:.1%}", "Lump sum (₹)": "₹{:,.0f}", "Monthly SIP (₹)": "₹{:,.0f}"}), width="stretch", hide_index=True)
+        st.markdown("**What it could grow to**")
+        st.dataframe(proj.style.format({**{c: "₹{:,.0f}" for c in proj.columns if "(₹)" in c},
+                                        **{c: "{:.1%}" for c in proj.columns if c.startswith("Annual return")}}),
+                     width="stretch", hide_index=True)
+        st.caption("Low / high = a typical range (one standard deviation of the annualised return, which narrows with time), NOT a worst or best case. "
+                   "Base value in today's money removes inflation. Before tax; no withdrawals or rebalancing. The 1-year row shows what this "
+                   "same mix could do in one year; it is not a plan for money needed within a year.")
+        fan = pb.fan(hold, 10, cat_a)
+        fg = go.Figure()
+        fg.add_scatter(x=fan["Year"], y=fan["High"], name="High case", line=dict(width=0))
+        fg.add_scatter(x=fan["Year"], y=fan["Low"], name="Typical range", fill="tonexty", line=dict(width=0), fillcolor="rgba(42,111,151,0.25)")
+        fg.add_scatter(x=fan["Year"], y=fan["Base"], name="Base case", line=dict(color="#2a6f97"))
+        fg.add_scatter(x=fan["Year"], y=fan["Invested"], name="Amount invested", line=dict(dash="dash", color="grey"))
+        fg.update_layout(title="Projected value over 10 years", xaxis_title="Years", yaxis_title="₹", height=340, margin=dict(t=40))
+        st.plotly_chart(fg, width="stretch")
+        if lump > 0:
+            stress = crash_mod.simulate_crash(float(lump), pb_alloc, 0.30, 0.0)
+            st.info(f"Stress check: if equity fell 30% soon after investing, a ₹{lump:,.0f} lump sum could drop to about ₹{stress.end_value:,.0f} "
+                    f"({stress.loss_pct:.1%} loss). That is outside the 'typical range' above and has happened in past markets.")
+        with st.expander("Value of each category by horizon (base case)"):
+            cp = pb.category_projection(hold, pb.HORIZONS, cat_a)
+            st.dataframe(cp.style.format({"Weight": "{:.1%}", "Assumed return": "{:.1%}", "Assumed volatility": "{:.1%}",
+                                          **{c: "₹{:,.0f}" for c in cp.columns if c.startswith(("Lump", "Monthly", "Base"))}}),
+                         width="stretch", hide_index=True)
+        st.session_state["extra_sections_pb"] = [portfolio_section(pb_profile, hold, proj, float(lump), float(sip))]
+        st.session_state["extra_files_pb"] = {"portfolio_holdings.csv": hold.drop(columns=["key"]), "portfolio_projection.csv": proj}
+
+# ------------------------------------------------------------------ 7. Fund comparison
 with tab_f:
     st.subheader("Mutual-fund comparison")
     navs, bench, meta, data_note = pick_data("fund", "fund")
@@ -396,7 +497,7 @@ with tab_f:
             st.session_state["export_roll"] = roll_w
 
 
-# ------------------------------------------------------------------ 7. Sectors & dry periods
+# ------------------------------------------------------------------ 8. Sectors & dry periods
 with tab_s:
     st.subheader("Sectors & dry periods")
     st.caption("A 'dry period' is a stretch with no progress: the wait to regain a previous high, a run of negative or below-inflation "
@@ -498,7 +599,7 @@ with tab_s:
     else:
         st.info("Choose sample data or load sector proxies to see dry periods.")
 
-# ------------------------------------------------------------------ 8. Fund scorecard
+# ------------------------------------------------------------------ 9. Fund scorecard
 with tab_sc:
     st.subheader("Fund scorecard (compare within one category)")
     st.caption("Market metrics come from NAV history; fundamentals (expense, P/E, ROE, tenure...) come from factsheets you enter, because NAV data "
@@ -567,7 +668,7 @@ with tab_sc:
     else:
         st.info("Load at least two funds (sample data works) to score them.")
 
-# ------------------------------------------------------------------ 9. Report & export
+# ------------------------------------------------------------------ 10. Report & export
 if risk is not None:
     with tab_r:
         st.subheader("Assessment report")
@@ -577,14 +678,14 @@ if risk is not None:
                 f"inflation {goal.inflation_rate:.1%} (applied only if the goal rises with inflation).")
         md = build_report(risk, alloc, feas, crashes, impacts, note, shortlist_df, st.session_state.get("fund_table"),
                           st.session_state.get("data_note", ""), st.session_state.get("investor_ref", ""),
-                          st.session_state.get("extra_sections", []) + st.session_state.get("extra_sections_sc", []))
+                          st.session_state.get("extra_sections_pb", []) + st.session_state.get("extra_sections", []) + st.session_state.get("extra_sections_sc", []))
         st.markdown(md)
         d1, d2, d3 = st.columns(3)
         d1.download_button("Download report (Markdown)", md, file_name="risk_profile_report.md", mime="text/markdown")
         bundle = build_bundle(risk, alloc, crashes, st.session_state.get("fund_table"), st.session_state.get("export_navs"),
                               st.session_state.get("export_years"), st.session_state.get("export_roll", 3),
                               st.session_state.get("data_note", ""), feas, impacts, shortlist_df,
-                              {**st.session_state.get("extra_files", {}), **st.session_state.get("extra_files_sc", {})})
+                              {**st.session_state.get("extra_files_pb", {}), **st.session_state.get("extra_files", {}), **st.session_state.get("extra_files_sc", {})})
         d2.download_button("Download Power BI data (zip of CSVs)", bundle, file_name="powerbi_data.zip", mime="application/zip",
                            help="Tidy CSVs plus an import guide for Power BI Desktop")
         if d3.button("Save this run (scores only)"):
@@ -593,7 +694,7 @@ if risk is not None:
             conn.close()
             st.success("Saved. See the History tab.")
 
-# ------------------------------------------------------------------ 10. History
+# ------------------------------------------------------------------ 11. History
 with tab_h:
     st.subheader("Saved runs")
     st.caption("Stored locally in data/runs.db. Only scores, profile and equity weight are kept.")
