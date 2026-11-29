@@ -125,3 +125,15 @@ planning assumptions (net of fund expenses, before tax), not forecasts or the pa
 monthly at its assumed return; the low/high cases shift every category's return by portfolio volatility / sqrt(years), so the typical
 range narrows with time. Portfolio volatility uses simple correlations (equity-equity 0.85, debt-debt 0.60, equity-debt 0.10, cash 0).
 No withdrawals, tax or rebalancing. Low/high are NOT worst/best cases; a stress line shows a 30% equity fall.
+
+## Version 1.1 additions
+
+- **Suitability status** (Provisional, Goal shortfall, Mismatch: review, Suitable with cautions, Consistent) combines the risk result, goal feasibility and the financial-health watch items. It never raises the profile to close a goal gap.
+- **Financial health** uses mid-points of the answer bands (income, savings rate, emergency months, debt share); emergency target is 6 months, or 9 with 3+ dependants or variable income. Readings are approximate.
+- **XIRR** solves the money-weighted annual rate on Actual/365 by bisection; it is undefined when flows have no sign change.
+- **Category-specific scoring**: percentile ranks within a peer group using that group's weights (equity, hybrid, debt, passive). Funds with under 60% data coverage get no score. Debt YTM is displayed, not scored.
+- **Eligibility** (history of at least 3 years, horizon minimums, duration and credit checks, satellite limit) is separate from rank and from investor fit.
+- **Overlap** = sum of the smaller weight of each common holding; limits (issuer 10%, top-5 40%, sector 35%, overlap 40%) are illustrative.
+- **Debt stress** ≈ −duration × Δyield (+ ½ × convexity × Δyield²).
+- **Monitoring**: allocation drift beyond 5 percentage points, goal progress against the value needed today, 12-month review.
+- All weights and thresholds above are hypotheses to be validated before any real use.
