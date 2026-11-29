@@ -6,6 +6,7 @@ from datetime import date
 import pandas as pd
 
 from .allocation import Allocation
+from .config import DISCLOSURES, METHODOLOGY_VERSION, REVIEW_TRIGGER_TEXT
 from .crash import CrashResult, GoalImpact
 from .funds_catalog import VERIFY_NOTE
 from .goal import GoalFeasibility
@@ -39,10 +40,19 @@ def md_table(df: pd.DataFrame) -> str:
 def build_report(risk: RiskResult, alloc: Allocation, feas: GoalFeasibility, crashes: list[CrashResult],
                  impacts: list[GoalImpact], assumptions_note: str, shortlist_df: pd.DataFrame | None = None,
                  fund_table: pd.DataFrame | None = None, data_note: str = "", investor_ref: str = "",
-                 extra_sections: list[str] | None = None) -> str:
+                 extra_sections: list[str] | None = None, suitability=None, health: list[dict] | None = None,
+                 methodology_version: str = METHODOLOGY_VERSION, data_as_of: str = "") -> str:
     L: list[str] = []
     L.append("# Smart Investor Risk Profile - Assessment")
-    L.append(f"_Calculation date: {date.today():%d %b %Y}" + (f" · Reference: {investor_ref}" if investor_ref else "") + "_\n")
+    L.append(f"_Calculation date: {date.today():%d %b %Y} · Methodology version {methodology_version}"
+             + (f" · Fund data as of {data_as_of}" if data_as_of else "") + (f" · Reference: {investor_ref}" if investor_ref else "") + "_\n")
+    if suitability is not None:
+        L.append(f"**Suitability status: {suitability.status}.** {suitability.headline}")
+        L += [f"- {r}" for r in suitability.reasons]
+        if suitability.actions:
+            L.append("\nOptions to consider (none is guaranteed):")
+            L += [f"- {a}" for a in suitability.actions]
+        L.append("")
     if risk.provisional:
         L.append("> **PROVISIONAL**: see the reliability warnings below.\n")
 
@@ -54,6 +64,12 @@ def build_report(risk: RiskResult, alloc: Allocation, feas: GoalFeasibility, cra
     L.append(f"| **Overall Risk Profile** | **{risk.profile}** | {risk.rule} |")
     L.append(f"| Goal Feasibility | {feas.label} | Base case {_inr(feas.base_value)} vs target {_inr(feas.target)} |")
     L.append(f"| Risk Mismatch | {'Potential mismatch' if risk.mismatch else 'None'} | See warnings |")
+
+    if health:
+        L.append("\n## Financial health snapshot")
+        L.append("| Indicator | Reading | Status | Basis |\n|---|---|---|---|")
+        for h in health:
+            L.append(f"| {h['indicator']} | {h['display']} | {h['status']} | {h['note']} |")
 
     if risk.warnings:
         L.append("\n## Warnings")
@@ -113,6 +129,10 @@ def build_report(risk: RiskResult, alloc: Allocation, feas: GoalFeasibility, cra
     L.append(f"- Questionnaire answers provided by the investor; fund data: {data_note or 'none loaded'}.")
     L.append(f"- Calculation date {date.today():%d %b %Y}; return and volatility assumptions as stated above.")
     L += [f"- {x}" for x in LIMITATIONS]
+    L.append("\n## Review triggers")
+    L += [f"- {x}" for x in REVIEW_TRIGGER_TEXT]
+    L.append("\n## Disclosures")
+    L += [f"- {x}" for x in DISCLOSURES]
     L.append(f"\n---\n**Disclaimer:** {DISCLAIMER}")
     return "\n".join(L)
 
@@ -169,3 +189,30 @@ def portfolio_section(profile: str, hold: pd.DataFrame, proj: pd.DataFrame, lump
         "no withdrawals or rebalancing). The low and high cases are a typical range, not a worst or best case.",
         md_table(q),
     ])
+
+
+def eligibility_section(elig: pd.DataFrame, data_note: str, issues: pd.DataFrame | None = None) -> str:
+    """Why each researched fund was included or left out, kept separate from its research rank."""
+    t = elig.reset_index()[["Fund", "Group", "Research-eligible", "Fits investor", "Why"]].copy()
+    t["Research-eligible"] = t["Research-eligible"].map({True: "Yes", False: "No"})
+    t["Fits investor"] = t["Fits investor"].map({True: "Yes", False: "No"})
+    L = ["## Fund eligibility and investor fit", f"Data: {data_note}. Research rank and suitability are separate: a highly ranked fund can still not fit.", md_table(t)]
+    if issues is not None and not issues.empty:
+        L += ["\nData-quality findings:", md_table(issues)]
+    return "\n".join(L)
+
+
+def monitoring_section(drift: pd.DataFrame | None, progress: dict | None, triggers: list[str], xirr_value: float | None) -> str:
+    L = ["## Monitoring snapshot", "Alerts for review only. Nothing here is an instruction to transact."]
+    if xirr_value is not None:
+        L.append(f"- Portfolio XIRR from the dated cash flows entered: {xirr_value:.1%} a year.")
+    if progress:
+        L.append(f"- Goal progress: {progress['status']} (corpus is {progress['progress']:.0%} of the value needed today to stay on plan).")
+    if drift is not None and not drift.empty:
+        d = drift.copy()
+        for c in ("Target", "Current"):
+            d[c] = d[c].map(lambda x: f"{x:.1%}")
+        d["Drift (pp)"] = d["Drift (pp)"].map(lambda x: f"{x:+.1f}")
+        L.append(md_table(d))
+    L += [f"- {x}" for x in triggers] or ["- No review triggers raised."]
+    return "\n".join(L)
