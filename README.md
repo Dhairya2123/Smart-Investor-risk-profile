@@ -98,3 +98,13 @@ cached in data/schemes.json for 7 days. If it cannot be loaded, the app falls ba
 
 ## Look and feel
 Styling lives in `smart_investor/theme.py` (palette, CSS, header, score cards, default chart template) and `.streamlit/config.toml` (base theme). Change the colour constants at the top of `theme.py` to re-skin the whole app.
+
+## Version 1.1 (roadmap alignment)
+
+**Layout.** A dark, sidebar-driven app with seven pages: Dashboard, Take Assessment (guided 7-step wizard with Back / Save draft / Continue, inline validation, a final review with Edit buttons and a downloadable draft), View Report (risk analysis, lifestyle, financial health, goals, strategy, PDF/Markdown/Power BI export), Fund Research (categories, comparison, sectors and dry periods, category-specific scorecard with eligibility, data quality), Portfolio (goal and allocation, crash scenarios, portfolio builder, overlap and concentration, monitoring with XIRR, debt stress test), Saved & Profiles, and Guide & Settings.
+
+**New engines** (all in `smart_investor/`, each with tests): `finance` (XIRR, financial-health indicators), `suitability`, `category_metrics` (Sortino, alpha, tracking error/difference, rate-shock stress), `data_quality` (NAV checks and provenance), `fund_scoring` (equity / hybrid / debt / passive models), `eligibility` (research eligibility kept separate from rank and from investor fit), `overlap`, `monitoring`, `pdf_report`, and `config` (methodology version and disclosures).
+
+**Storage.** `persistence.py` adds consent, an audit log and saved reports; nothing is stored unless you tick the consent box. Users can delete their session's data. On free Streamlit Cloud the disk is ephemeral, so download reports you want to keep.
+
+**Honest limits.** Scoring weights and thresholds are illustrative and unvalidated; filters inferred from scheme names can be wrong; live mfapi.in behaviour was not testable in the build environment; demo holdings and sample NAVs are labelled SYNTHETIC. Methodology version: 1.1. Theme: `smart_investor/theme.py` (default "indigo").
