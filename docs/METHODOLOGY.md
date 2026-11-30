@@ -1,7 +1,7 @@
 # Methodology Note - Smart Investor Risk Profile
 
 **Purpose:** explain *why* each rule, weight and threshold exists, what it assumes, and where it is weak.
-This is an educational tool built from the 53-question "Complete Investor Questionnaire". Nothing here is a regulatory
+This is an educational tool built from the 49-question "Updated Investor Questionnaire" (version 2.0; older 53-question text below is superseded). Nothing here is a regulatory
 standard or investment advice; every number is a design choice that should be reviewed by a qualified professional,
 tested with users, and checked for regulatory and data-protection compliance before any live use.
 
@@ -137,3 +137,12 @@ No withdrawals, tax or rebalancing. Low/high are NOT worst/best cases; a stress 
 - **Debt stress** ≈ −duration × Δyield (+ ½ × convexity × Δyield²).
 - **Monitoring**: allocation drift beyond 5 percentage points, goal progress against the value needed today, 12-month review.
 - All weights and thresholds above are hypotheses to be validated before any real use.
+
+
+## Version 2.0 changes
+- Questionnaire replaced by the 49-question version with nine sections and system fields S1-S7; question keys, options, weights and scores live in `smart_investor/questionnaire.py`.
+- Missing data: answers marked not sure / undisclosed score as `None` and are excluded from the weighted average; they are reported as data gaps. Coverage below 0.60 for capacity or tolerance makes the result provisional; four or more gaps, or low coverage, gives Low confidence.
+- Capacity caps: no emergency savings 35, under 1 month 40, 1-3 months 50, EMI above 40% 40, 31-40% 50, loss impact significant 35, plus horizon caps (under 1 year 25, under 3 years 35, under 5 years 55).
+- Inflation is taken from question 42 (default 6%), goal basis from S7, exact horizon from S4 when given.
+- Next review: 6 months if provisional, low-confidence, near-term liquidity or goal/ceiling disagreement; otherwise 12 months.
+- The roadmap's light/navy visual guidance is available as the `roadmap` palette; the default remains the dark indigo theme.
