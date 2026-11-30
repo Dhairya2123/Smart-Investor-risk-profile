@@ -24,7 +24,7 @@ CATEGORY_ASSUMPTIONS: dict[str, tuple[float, float]] = {
     "liquid": (0.060, 0.004), "short_duration": (0.068, 0.015), "banking_psu": (0.070, 0.020), "corporate_bond": (0.072, 0.022),
     "gilt": (0.070, 0.040), "nifty50": (0.110, 0.160), "flexi": (0.120, 0.170), "large_mid": (0.125, 0.180),
     "midcap": (0.135, 0.210), "smallcap": (0.140, 0.250), "conservative_hybrid": (0.080, 0.050), "equity_savings": (0.075, 0.040),
-    "balanced_advantage": (0.095, 0.090), "aggressive_hybrid": (0.110, 0.130),
+    "balanced_advantage": (0.095, 0.090), "aggressive_hybrid": (0.110, 0.130), "elss": (0.125, 0.190),
 }
 _SAME_SLEEVE_CORR = {"equity": 0.85, "debt": 0.60, "cash": 1.0}
 _CROSS_CORR = 0.10        # equity vs debt

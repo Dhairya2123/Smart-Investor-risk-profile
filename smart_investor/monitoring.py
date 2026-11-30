@@ -70,8 +70,8 @@ def material_changes(before: dict[str, dict], after: dict[str, dict]) -> list[st
 def review_triggers(before: dict, after: dict, drift: pd.DataFrame | None = None, last_review: date | None = None, today: date | None = None) -> list[str]:
     """Reasons to reassess. `before`/`after` hold profile inputs (income_band, essential_expenses, goal_amount, goal_horizon, monthly_contribution...)."""
     out = []
-    watch = {"income_band": "Income band", "essential_expenses": "Essential expenses", "dependants": "Dependants", "goal_amount": "Goal amount",
-             "goal_horizon": "Goal date", "monthly_contribution": "Monthly contribution", "debt_burden": "Debt burden"}
+    watch = {"income_band": "Income band", "essential_expenses": "Essential expenses", "family": "Dependants", "goal_amount": "Goal amount",
+             "goal_horizon": "Goal date", "monthly_contribution": "Monthly contribution", "emi_share": "EMI share of income"}
     for k, label in watch.items():
         if k in before and k in after and before[k] != after[k]:
             out.append(f"{label} changed ({before[k]} to {after[k]}): reassess the profile.")

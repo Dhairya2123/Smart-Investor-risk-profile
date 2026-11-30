@@ -53,6 +53,8 @@ CATEGORIES: dict[str, FundCategory] = {
                            "Very high", ("Motilal Oswal Midcap Fund", "Nifty Midcap 150 index funds"), "midcap direct growth"),
     "smallcap": FundCategory("Small Cap fund", "equity", "Highest growth potential and deepest drawdowns; keep a small share",
                              "Very high", ("Nippon India Small Cap Fund", "SBI Small Cap Fund"), "small cap direct growth"),
+    "elss": FundCategory("ELSS (tax-saver equity fund)", "equity", "Equity growth plus a Section 80C deduction (old tax regime); 3-year lock-in",
+                         "Very high", ("HDFC ELSS Tax Saver", "Parag Parikh ELSS Tax Saver Fund"), "elss tax saver direct growth"),
     "conservative_hybrid": FundCategory("Conservative Hybrid fund", "hybrid", "One-fund option: mostly debt, small equity",
                                         "Moderate", ("SBI Conservative Hybrid Fund",), "conservative hybrid direct growth"),
     "equity_savings": FundCategory("Equity Savings fund", "hybrid", "One-fund option: equity, arbitrage and debt mix",

@@ -1,7 +1,7 @@
-"""The 53-question Smart Investor questionnaire (data-driven) plus validation.
+"""The 49-question Smart Investor questionnaire, version 2.0 (data-driven), plus validation.
 
-Mirrors 'Smart_Investor_Risk_Profile_Complete_Questionnaire.docx'. Every question is data, so the scoring
-blueprint can be audited and tested. Question kinds:
+Mirrors 'Smart_Investor_Risk_Profile_Updated_Investor_Questionnaire.pdf'. Every question is data, so the scoring blueprint can be audited and
+tested. Question kinds:
 
   single  - pick one option (option value = 0-100 score, or None if the answer is context only / not scored)
   multi   - pick several (scored only when `scorer` is set: 'pressure' or 'breadth')
@@ -9,24 +9,34 @@ blueprint can be audited and tested. Question kinds:
   text    - free text (context only)
 
 Dimensions: capacity, tolerance (scored); goal (feeds the goal model); context / review (never scored).
-Per the questionnaire's safety notes, age, occupation and spending style are NOT used to infer risk preference.
+Missing data is never scored as zero: an option such as "Prefer not to disclose" or "Not sure" is listed in the question's `gaps`, scores None,
+is excluded from the weighted average and is reported as a data gap that lowers the result's confidence.
+Per the questionnaire's safeguards, age is NOT used to infer risk, and spending style is context only.
+
+The numeric 'system' fields (goal amount, earmarked assets, contribution, exact target years, exact expenses and income) are the questionnaire's
+"Data to capture separately" (section J). They are asked in section 7 and numbered S1-S6.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
+QUESTIONNAIRE_VERSION = "2.0"
+
 SECTIONS = {
-    1: ("Personal & financial background", "These questions establish the investor's basic financial circumstances."),
-    2: ("Lifestyle & financial commitments", "Lifestyle affects how much money is available to invest, how flexible you are, "
-                                              "and whether a temporary loss could disrupt day-to-day life."),
-    3: ("Risk tolerance", "Emotional willingness to accept volatility and temporary losses. "
-                          "It is not the same as the financial ability to absorb a loss."),
-    4: ("Risk capacity", "The financial ability to absorb losses without jeopardising essential expenses, obligations or goals."),
-    5: ("Risk required & financial goals", "Risk required is calculated from your goal, current assets, contributions and time. "
-                                           "You are not asked to guess a return."),
-    6: ("Investment experience & knowledge", "Experience helps understanding of risk but does not prove you can afford risk."),
-    7: ("Review & confirmation", "Please check your answers before calculating."),
+    1: ("Basic investor information", "A few basics about you and your household. Age alone is never used to decide your risk profile."),
+    2: ("Lifestyle, cash flow and financial commitments", "Answer based on your current circumstances, not what you think an ideal investor should answer. "
+                                                         "Approximate figures are fine."),
+    3: ("Assets, liabilities and investable resources", "What you own and owe, and how much of it you are considering investing."),
+    4: ("Goals and investment horizon", "What the money is for, and when you will need it."),
+    5: ("Risk tolerance: emotional willingness to take risk", "These questions assess your comfort with uncertainty and temporary losses. "
+                                                              "Answer according to how you would genuinely react."),
+    6: ("Risk capacity: financial ability to absorb losses", "Capacity is not the same as willingness. You may feel comfortable taking risk but lack the "
+                                                              "financial resources or time to recover from losses."),
+    7: ("Risk required: return needed to meet your goals", "This tests goal feasibility. It does not encourage extra risk: if the required return is too "
+                                                            "high, the tool shows contributions, timing and goal size first."),
+    8: ("Mutual-fund experience and preferences", "Experience helps understanding of risk but does not prove you can afford risk."),
+    9: ("Final confirmation and review", "Please check your answers before calculating."),
 }
 
 
@@ -44,14 +54,19 @@ class Question:
     scorer: str = ""      # "" | "pressure" | "breadth" (multi questions only)
     required: bool = True
     help: str = ""
+    gaps: tuple = ()      # option labels that mean "information not available" (data gap, never scored as zero)
 
     @property
     def scored(self) -> bool:
         return self.dimension in ("capacity", "tolerance") and self.kind in ("single", "multi")
 
+    @property
+    def display_num(self) -> str:
+        return str(self.num) if self.num <= 49 else f"S{self.num - 49}"
 
-def _q(num, key, label, text, section, kind, dim, options=None, weight=1.0, scorer="", required=True, help=""):
-    return Question(num, key, label, text, section, kind, dim, options or {}, weight, scorer, required, help)
+
+def _q(num, key, label, text, section, kind, dim, options=None, weight=1.0, scorer="", required=True, help="", gaps=()):
+    return Question(num, key, label, text, section, kind, dim, options or {}, weight, scorer, required, help, tuple(gaps))
 
 
 def _ctx(*labels):
@@ -59,169 +74,167 @@ def _ctx(*labels):
     return {l: None for l in labels}
 
 
-NO_MAJOR = "No major change expected"
+NONE_EXPECTED = "None expected"
+NO_MAJOR = NONE_EXPECTED            # backwards-compatible name used by the validation of the near-term expenses question
+NOT_SURE = "Not sure"
+PREFER_NOT = "Prefer not to disclose"
 
 ALL_QUESTIONS: list[Question] = [
-    # ------------------------------------------------------------------ Section 1
-    _q(1, "age", "Age", "What is your age?", 1, "single", "context",
-       _ctx("Below 25", "25–35", "36–45", "46–55", "Above 55")),
-    _q(2, "employment", "Employment", "What is your current employment status?", 1, "single", "context",
-       _ctx("Salaried employee", "Self-employed", "Business owner", "Freelancer / gig worker", "Retired", "Student", "Other")),
-    _q(3, "income_band", "Monthly income", "What is your approximate monthly take-home income?", 1, "single", "context",
-       _ctx("Below ₹25,000", "₹25,000–₹50,000", "₹50,000–₹1 lakh", "₹1–2 lakh", "Above ₹2 lakh")),
-    _q(4, "income_stability", "Income stability", "How stable is your primary income?", 1, "single", "capacity",
-       {"Very stable": 95, "Mostly stable": 70, "Somewhat variable": 40, "Highly unpredictable": 10}, 0.6),
-    _q(5, "dependants", "Dependants", "How many people financially depend on you?", 1, "single", "capacity",
-       {"None": 95, "1–2": 60, "3–4": 35, "More than 4": 15}, 1.0),
-    _q(6, "savings_rate", "Savings rate", "Approximately what percentage of monthly income do you save or invest?", 1, "single", "capacity",
-       {"Below 5%": 10, "5–10%": 35, "10–20%": 60, "20–30%": 80, "Above 30%": 95}, 0.8),
-    _q(7, "total_savings", "Total savings", "What is your approximate total value of current savings and investments "
-       "(excluding your primary residence)?", 1, "single", "capacity",
-       {"Below ₹1 lakh": 10, "₹1–5 lakh": 30, "₹5–15 lakh": 55, "₹15–50 lakh": 80, "Above ₹50 lakh": 95,
-        "Prefer not to say": None}, 0.8),
-    # ------------------------------------------------------------------ Section 2
-    _q(8, "spending_pattern", "Spending pattern", "How would you describe your current monthly spending pattern?", 2, "single", "capacity",
-       {"I spend almost all my income": 10, "I usually have a small surplus": 40,
-        "I regularly save a meaningful amount": 75, "I have a large and consistent surplus": 95}, 0.6),
-    _q(9, "essential_expenses", "Essential expenses", "Approximately how much do you spend each month on essential expenses "
-       "(housing, food, utilities, transport, education, etc.)?", 2, "number", "context", required=False),
-    _q(10, "discretionary_expenses", "Discretionary expenses", "Approximately how much do you spend each month on non-essential or "
-       "discretionary expenses (travel, dining, shopping, entertainment, hobbies, etc.)?", 2, "number", "context", required=False),
-    _q(11, "lifestyle_priority", "Lifestyle priority", "Which statement best describes your lifestyle priorities?", 2, "single", "context",
-       _ctx("I prioritize security and predictable expenses", "I balance saving with enjoying the present",
-            "I prioritize experiences and lifestyle spending", "I am willing to reduce spending to meet long-term goals"),
-       help="Context only. Spending style is not used to infer risk preference."),
-    _q(12, "spending_flexibility", "Spending flexibility", "How flexible would you be if you needed to reduce your spending for 6–12 months?",
+    # ------------------------------------------------------------------ A. Basic investor information
+    _q(1, "age", "Age group", "Age group", 1, "single", "context",
+       _ctx("Below 25", "25–34", "35–44", "45–54", "55–60", "Above 60"), help="Context only. Age alone does not set your risk profile."),
+    _q(2, "family", "Family situation", "Current family/dependant situation", 1, "single", "capacity",
+       {"Single, no financial dependants": 90, "Married/partner, no dependants": 80, "1–2 financial dependants": 55,
+        "3 or more financial dependants": 30, "Retired / financially supporting family": 40}, 1.0),
+    _q(3, "employment", "Employment", "Employment / income source", 1, "single", "context",
+       _ctx("Salaried — permanent", "Salaried — contract / variable", "Self-employed / business owner", "Professional / freelancer",
+            "Retired / pension", "Other / currently no regular income")),
+    _q(4, "income_stability", "Income stability", "How stable is your household income?", 1, "single", "capacity",
+       {"Very stable; predictable each month": 95, "Mostly stable with occasional variation": 70, "Variable / seasonal": 35,
+        "Uncertain or recently disrupted": 10}, 0.8),
+    _q(5, "decision_maker", "Decision maker", "Who makes the investment decisions?", 1, "single", "context",
+       _ctx("I decide independently", "I decide jointly with spouse/family", "A family member/adviser leads the decision", "Other")),
+    # ------------------------------------------------------------------ B. Lifestyle, cash flow and commitments
+    _q(6, "income_band", "Monthly income", "Approximate monthly household take-home income", 2, "single", "context",
+       _ctx("Below ₹25,000", "₹25,000–₹50,000", "₹50,001–₹1,00,000", "₹1,00,001–₹2,00,000", "₹2,00,001–₹5,00,000", "Above ₹5,00,000",
+            "Prefer not to disclose"), gaps=("Prefer not to disclose",)),
+    _q(7, "expense_band", "Monthly expenses", "Approximate monthly household expenses (excluding investments)", 2, "single", "context",
+       _ctx("Below ₹15,000", "₹15,000–₹30,000", "₹30,001–₹60,000", "₹60,001–₹1,00,000", "Above ₹1,00,000", "Not sure"), gaps=("Not sure",)),
+    _q(8, "predictable_surplus", "Predictable surplus", "How much of your income is predictable after essential expenses?", 2, "single", "capacity",
+       {"More than 40%": 95, "26–40%": 75, "11–25%": 50, "1–10%": 25, "No consistent surplus": 5}, 0.9),
+    _q(9, "emergency_fund", "Emergency fund", "How many months of essential expenses are covered by readily accessible emergency savings?",
        2, "single", "capacity",
-       {"Not flexible; most expenses are essential": 10, "Slightly flexible": 35, "Moderately flexible": 65,
-        "Very flexible; I can reduce discretionary spending substantially": 90}, 0.8),
-    _q(13, "life_events", "Life events (5 yrs)", "Do you expect any major lifestyle change in the next five years? [Select all that apply]",
-       2, "multi", "capacity",
-       {"Buying a home": 1, "Marriage or starting a family": 1, "Having or supporting children": 1, "Higher education": 1,
-        "Career change / relocation": 0.5, "Starting or expanding a business": 1, "Retirement": 1, NO_MAJOR: 0, "Other": 0.5},
-       0.8, scorer="pressure"),
-    _q(14, "expense_predictability", "Expense predictability", "How predictable are your major expenses over the next 1–3 years?",
-       2, "single", "capacity", {"Very predictable": 90, "Mostly predictable": 65, "Somewhat uncertain": 35, "Highly uncertain": 10}, 0.8),
-    _q(15, "family_support", "Family support", "Do you regularly provide financial support to family members beyond your household?",
-       2, "single", "capacity", {"No": 90, "Yes, a small amount": 65, "Yes, a significant amount": 30, "The amount varies": 40}, 0.6),
-    _q(16, "housing", "Housing", "How would you describe your housing situation?", 2, "single", "context",
-       _ctx("Own home with no home loan", "Own home with a home loan", "Renting", "Living with family", "Other"),
-       help="Context only; the cost of any home loan is captured in the debt question."),
-    _q(17, "insurance", "Insurance cover", "Do you have insurance or other financial protection for major unexpected expenses?",
-       2, "single", "capacity",
-       {"Adequate health / life / other cover as relevant": 95, "Some cover, but may be insufficient": 50,
-        "No meaningful cover": 10, "Not sure": 25}, 1.0),
-    _q(18, "unexpected_withdrawal", "Chance of forced withdrawal", "How likely is your lifestyle or income to require a large withdrawal "
-       "from investments unexpectedly?", 2, "single", "capacity",
-       {"Very unlikely": 95, "Unlikely": 70, "Possible": 35, "Likely": 5}, 1.2),
-    # ------------------------------------------------------------------ Section 3: tolerance
-    _q(19, "reaction_10pct", "Reaction to a 10% fall", "How would you react if your investment portfolio declined by 10% in one month?",
-       3, "single", "tolerance",
-       {"Sell all investments immediately": 0, "Sell some investments": 25, "Feel uncomfortable but hold": 55,
-        "Stay invested without major concern": 80, "Consider investing more": 100}, 1.5),
-    _q(20, "reaction_5_to_4_lakh", "Reaction to ₹5L→₹4L", "Suppose you invested ₹5 lakh and its value dropped to ₹4 lakh. "
-       "What would you most likely do?", 3, "single", "tolerance",
-       {"Withdraw the remaining amount": 0, "Sell a major portion": 20, "Wait for recovery": 55,
-        "Continue investing as planned": 80, "Invest additional money": 100}, 1.5),
-    _q(21, "tolerable_decline", "Tolerable temporary decline", "What temporary decline in your overall investment portfolio could you "
-       "emotionally tolerate?", 3, "single", "tolerance",
-       {"0–5%": 5, "5–10%": 30, "10–15%": 50, "15–25%": 75, "More than 25%": 100}, 1.6),
-    _q(22, "preferred_mix", "Comfortable investment mix", "Which investment mix would make you most comfortable?", 3, "single", "tolerance",
-       {"Mostly deposits / high-quality short-term debt": 5, "Mostly debt with a small equity allocation": 30,
-        "A balanced mix of debt and equity": 55, "Mostly equity mutual funds / index funds": 80,
-        "Predominantly equity and other high-volatility assets": 100}, 1.3),
-    _q(23, "uncertainty", "Attitude to uncertainty", "How do you feel about uncertainty in financial markets?", 3, "single", "tolerance",
-       {"I strongly dislike uncertainty": 5, "I prefer predictable returns": 30, "I can accept some uncertainty": 55,
-        "I am comfortable with market fluctuations": 80, "I actively seek higher-risk opportunities": 100}, 1.0),
-    _q(24, "underperformance", "Reaction to 2 years of underperformance", "If your investment underperformed its benchmark for two "
-       "consecutive years, what would you do?", 3, "single", "tolerance",
-       {"Exit immediately": 5, "Shift to safer investments": 30, "Review the investment and wait": 55,
-        "Stay invested if the reasons for investing remain valid": 80,
-        "Consider investing more after reviewing the facts": 95}, 1.0),
-    _q(25, "philosophy", "Investment philosophy", "Which statement best describes your investment philosophy?", 3, "single", "tolerance",
-       {"Protecting capital is my top priority": 5, "I prefer stable returns with limited fluctuations": 30,
-        "I balance growth and stability": 55, "I prioritize long-term wealth creation": 80,
-        "I accept substantial risk for higher potential returns": 100}, 1.2),
-    _q(26, "crash_20pct", "Reaction to a 20% crash", "If your portfolio declined by 20% during a market crash and your goal was still "
-       "10 years away, what would you most likely do?", 3, "single", "tolerance",
-       {"Exit the market": 0, "Reduce equity exposure": 25, "Hold investments": 55,
-        "Continue planned contributions / SIPs": 80, "Increase investments after reviewing my finances": 100}, 1.6),
-    _q(27, "check_frequency", "Portfolio-checking habit", "How often would you check your investment portfolio during a volatile market?",
-       3, "single", "tolerance",
-       {"Several times a day": 10, "Daily": 30, "Weekly": 55, "Monthly": 80, "Only during scheduled reviews": 95}, 0.6),
-    # ------------------------------------------------------------------ Section 4: capacity
-    _q(28, "emergency_fund", "Emergency fund", "How many months of essential living expenses do you have in an accessible emergency fund?",
-       4, "single", "capacity",
-       {"No emergency savings": 0, "Less than 3 months": 20, "3–6 months": 55, "6–12 months": 85, "More than 12 months": 100}, 1.5),
-    _q(29, "debt_burden", "Debt burden", "Approximately what percentage of your monthly take-home income goes toward EMIs and debt repayments?",
-       4, "single", "capacity",
-       {"No debt repayments": 100, "Less than 10%": 85, "10–20%": 60, "20–35%": 30, "More than 35%": 5}, 1.3),
-    _q(30, "financial_position", "Financial position", "Which statement best describes your current financial position?",
-       4, "single", "capacity",
-       {"Expenses exceed income": 0, "Income and expenses are almost equal": 20, "I save a small amount": 50,
-        "I save a significant amount": 80, "I have substantial savings and investments": 100}, 0.8),
-    _q(31, "asset_share", "Share of total assets at risk", "What proportion of your total financial assets would this investment represent?",
-       4, "single", "capacity",
-       {"More than 75%": 5, "50–75%": 25, "25–50%": 55, "10–25%": 80, "Less than 10%": 100}, 1.0),
-    _q(32, "job_stability", "Employment stability", "How stable is your employment or primary source of income?",
-       4, "single", "capacity",
-       {"Very uncertain": 5, "Somewhat uncertain": 30, "Moderately stable": 55, "Stable": 80, "Highly stable": 100}, 0.8),
-    _q(33, "withdrawal_horizon", "Time until withdrawal", "How soon might you need to withdraw this investment?", 4, "single", "capacity",
-       {"Within 1 year": 0, "1–3 years": 20, "3–5 years": 45, "5–10 years": 80, "More than 10 years": 100}, 1.3),
-    _q(34, "obligations", "Major obligations (5 yrs)", "Do you have major financial obligations expected in the next five years?",
-       4, "single", "capacity",
-       {"Yes, within 1 year": 5, "Yes, within 1–3 years": 25, "Yes, within 3–5 years": 55, "No major obligations": 95,
-        "Not sure": 40}, 1.0),
-    _q(35, "loss_impact", "Impact of a 25% fall", "If your investments declined by 25%, would your essential lifestyle or financial "
-       "obligations be affected?", 4, "single", "capacity",
-       {"Severely affected": 0, "Significantly affected": 20, "Somewhat affected": 50, "Minimally affected": 80,
-        "Not affected": 100}, 1.5),
-    _q(36, "liquidity", "Portfolio liquidity", "How much of your current investment portfolio is readily accessible without a "
-       "significant penalty or loss?", 4, "single", "capacity",
-       {"Almost none": 5, "Less than 25%": 25, "25–50%": 50, "50–75%": 75, "More than 75%": 95}, 1.0),
-    # ------------------------------------------------------------------ Section 5: goal
-    _q(37, "objectives", "Objectives", "What is your primary investment objective? [Select all that apply]", 5, "multi", "context",
-       _ctx("Capital preservation", "Regular income generation", "Wealth creation", "Retirement planning", "Children's education",
-            "House / property purchase", "Financial independence", "Other")),
-    _q(38, "goal_amount", "Goal amount", "What is the target amount required for your main financial goal? (₹, in today's money)",
-       5, "number", "goal"),
-    _q(39, "invested", "Already invested for goal", "How much have you already invested toward this goal?", 5, "number", "goal"),
-    _q(40, "monthly_contribution", "Monthly contribution", "How much can you invest toward this goal each month?", 5, "number", "goal"),
-    _q(41, "goal_horizon", "Goal horizon", "When do you want to achieve this financial goal?", 5, "single", "goal",
-       _ctx("Within 1 year", "1–3 years", "3–5 years", "5–10 years", "More than 10 years")),
-    _q(42, "goal_inflation", "Goal vs inflation", "Is your target goal amount fixed or expected to rise with inflation?", 5, "single", "goal",
-       _ctx("Fixed amount", "Expected to rise with inflation", "Not sure")),
-    _q(43, "goal_flexibility", "Goal flexibility", "How flexible is this financial goal?", 5, "single", "goal",
-       _ctx("Non-negotiable; cannot be delayed or reduced", "Slightly flexible", "Moderately flexible",
-            "I can postpone the goal", "I can significantly revise the target")),
-    _q(44, "shortfall_preference", "Preferred fix if plan falls short", "If your current plan appears insufficient to reach the goal, "
-       "what would you prefer to consider first?", 5, "single", "goal",
-       _ctx("Increase monthly contributions", "Extend the investment period", "Reduce or revise the target amount",
-            "Review whether a different risk level is appropriate", "Reconsider the goal")),
-    _q(45, "other_goals", "Other goals", "Do you have more than one major financial goal? If yes, list each goal, target amount and "
-       "target date.", 5, "text", "context", required=False),
-    # ------------------------------------------------------------------ Section 6: experience (modest weight in tolerance)
-    _q(46, "investing_years", "Investing experience", "How long have you been investing?", 6, "single", "tolerance",
-       {"I have never invested": 10, "Less than 1 year": 25, "1–3 years": 50, "3–5 years": 70, "More than 5 years": 90}, 0.5),
-    _q(47, "products_used", "Products used", "Which investment products have you used? [Select all that apply]", 6, "multi", "tolerance",
-       {"Fixed deposits / recurring deposits": None, "Debt mutual funds": None, "Equity mutual funds": None,
-        "Index funds / ETFs": None, "Direct stocks": None, "Bonds": None, "Gold": None, "Derivatives": None, "Other": None},
+       {"Less than 1 month": 5, "1–3 months": 25, "3–6 months": 55, "6–12 months": 85, "More than 12 months": 100,
+        "No separate emergency savings": 0}, 1.5),
+    _q(10, "expected_expenses", "Major expenses (3 yrs)", "Do you expect a major expense in the next 3 years? Select all that apply.", 2, "multi", "capacity",
+       {"Education": 1, "Marriage / family event": 1, "Home purchase / renovation": 1, "Vehicle purchase": 0.5, "Medical / family care": 1,
+        "Business expense": 1, NONE_EXPECTED: 0, "Other": 0.5}, 0.8, scorer="pressure"),
+    _q(11, "income_reduction", "Income that could reduce", "How much of your current income could reduce without serious disruption?", 2, "single", "capacity",
+       {"No reduction expected": 90, "Up to 10%": 70, "11–25%": 45, "26–50%": 25, "More than 50% / income may stop": 10}, 0.8,
+       help="Pick the largest fall in income you think is realistic over the next few years."),
+    _q(12, "lifestyle", "Lifestyle spending", "How would you describe your lifestyle spending?", 2, "single", "context",
+       _ctx("Mostly essential and predictable", "Balanced; some discretionary spending", "High discretionary spending",
+            "Seasonal or irregular large expenses"), help="Context only. Spending style is not used to infer risk preference."),
+    # ------------------------------------------------------------------ C. Assets, liabilities, investable resources
+    _q(13, "loans", "Outstanding loans", "Approximate total outstanding loans (home, personal, vehicle, education, etc.)", 3, "single", "context",
+       _ctx("No outstanding loans", "Below ₹2 lakh", "₹2–10 lakh", "₹10–25 lakh", "₹25–50 lakh", "Above ₹50 lakh", PREFER_NOT), gaps=(PREFER_NOT,)),
+    _q(14, "emi_share", "EMI share of income", "Approximate monthly EMI / debt repayment as a share of household take-home income", 3, "single", "capacity",
+       {"0%": 100, "Below 10%": 85, "10–20%": 60, "21–30%": 40, "31–40%": 20, "Above 40%": 5, "Not applicable / unsure": None}, 1.3,
+       gaps=("Not applicable / unsure",)),
+    _q(15, "assets_held", "Assets held", "Which assets do you currently hold? Select all that apply.", 3, "multi", "context",
+       _ctx("Savings / fixed deposits / recurring deposits", "EPF / PPF / NPS", "Mutual funds", "Direct shares / ETFs", "Gold / property",
+            "Business ownership", "Insurance with investment value", "Other"), required=False),
+    _q(16, "financial_investments", "Total financial investments", "Approximate total financial investments (excluding primary residence)", 3, "single", "capacity",
+       {"Below ₹1 lakh": 10, "₹1–5 lakh": 30, "₹5–15 lakh": 55, "₹15–50 lakh": 80, "₹50 lakh–₹1 crore": 90, "Above ₹1 crore": 100, PREFER_NOT: None}, 0.6,
+       gaps=(PREFER_NOT,)),
+    _q(17, "asset_share", "Share of financial assets invested", "What percentage of your total financial assets are you considering investing in mutual funds now?",
+       3, "single", "capacity",
+       {"Below 10%": 100, "10–25%": 85, "26–50%": 60, "51–75%": 30, "Above 75%": 10, NOT_SURE: None}, 1.0, gaps=(NOT_SURE,)),
+    _q(18, "essential_withdrawal", "Withdrawal for essentials", "Will you need to withdraw any part of this investment to meet essential expenses?",
+       3, "single", "capacity",
+       {"No": 100, "Possibly, within 1 year": 5, "Possibly, within 1–3 years": 25, "Yes, within 3–5 years": 50, NOT_SURE: None}, 1.3, gaps=(NOT_SURE,)),
+    # ------------------------------------------------------------------ D. Goals and investment horizon
+    _q(19, "purposes", "Purpose of investing", "What is the primary purpose of investing? Select all that apply.", 4, "multi", "context",
+       _ctx("Emergency / short-term reserve", "Education", "Home purchase", "Retirement", "Wealth creation", "Regular income",
+            "Travel / lifestyle goal", "Children / family goal", "Other")),
+    _q(20, "goal_horizon", "Time until first need", "When will you first need a significant portion of this investment?", 4, "single", "goal",
+       _ctx("Within 1 year", "1–3 years", "3–5 years", "5–7 years", "7–10 years", "More than 10 years")),
+    _q(21, "untouched", "Can stay invested", "Can you keep this investment untouched if markets fall?", 4, "single", "capacity",
+       {"No, I may need the money": 5, "Possibly for 1–2 years": 25, "Yes, for 3–5 years": 55, "Yes, for 5–10 years": 85,
+        "Yes, for more than 10 years": 100}, 1.2),
+    _q(22, "target_known", "Target amount and date", "Do you have a target amount and date for your main goal?", 4, "single", "context",
+       _ctx("Yes, both amount and date are known", "I know the date but not the amount", "I know the amount but not the date", "No defined target yet")),
+    _q(23, "goal_flexibility", "Goal flexibility", "How flexible is your goal?", 4, "single", "goal",
+       _ctx("Cannot change amount or date", "Small changes possible", "Can delay the date", "Can reduce the target amount", "Highly flexible")),
+    _q(24, "shortfall_preference", "Preferred fix if underfunded", "If your goal is underfunded, which adjustment would you consider first?", 4, "single", "goal",
+       _ctx("Increase monthly contribution", "Extend the time horizon", "Reduce the goal amount", "Use other savings / income sources",
+            "Take more investment risk", "Need help evaluating options")),
+    # ------------------------------------------------------------------ E. Risk tolerance
+    _q(25, "reaction_10pct", "Reaction to a 10% fall", "If your mutual-fund portfolio fell by 10% over a short period, what would you most likely do?",
+       5, "single", "tolerance",
+       {"Sell most investments to prevent further loss": 0, "Sell some investments": 25, "Wait and monitor": 55,
+        "Continue the planned SIP / investment": 80, "Invest more if my financial situation allows": 100}, 1.5),
+    _q(26, "reaction_5_to_4_lakh", "Feeling about ₹5L→₹4L", "If a ₹5,00,000 investment temporarily fell to ₹4,00,000, how would you feel?", 5, "single", "tolerance",
+       {"Extremely uncomfortable; loss is unacceptable": 0, "Very uncomfortable": 25, "Concerned but can tolerate it": 55,
+        "Comfortable if the goal and horizon remain unchanged": 80, "I understand this can happen and can tolerate it": 95}, 1.5),
+    _q(27, "return_attitude", "Attitude to returns", "Which statement best describes your attitude to investment returns?", 5, "single", "tolerance",
+       {"I prefer stability, even if returns are lower": 10, "I prefer modest growth with limited fluctuations": 35,
+        "I accept some fluctuations for higher long-term growth": 65, "I accept significant fluctuations for potentially higher growth": 95}, 1.2),
+    _q(28, "underperformance", "Reaction to 2 years of underperformance", "How would you react if your portfolio underperformed its benchmark for 2 years?",
+       5, "single", "tolerance",
+       {"Exit immediately": 5, "Switch to a recent top performer": 20, "Review the reason and consider changes": 55,
+        "Stay invested if the original thesis and goal remain valid": 85}, 1.0),
+    _q(29, "past_correction", "Behaviour in a past correction", "Have you previously invested through a market correction?", 5, "single", "tolerance",
+       {"No prior experience": None, "Yes, and I sold due to fear": 10, "Yes, and I stopped new investments": 35, "Yes, and I stayed invested": 75,
+        "Yes, and I invested more after reviewing my finances": 95}, 1.2,
+       help="Past behaviour is weighted above stated attitudes. 'No prior experience' is not scored."),
+    _q(30, "tolerable_decline", "Tolerable temporary decline", "Which temporary portfolio decline could you realistically tolerate without changing your plan?",
+       5, "single", "tolerance",
+       {"Up to 5%": 5, "6–10%": 30, "11–15%": 50, "16–20%": 70, "21–30%": 90, "More than 30%": 100, NOT_SURE: None}, 1.6, gaps=(NOT_SURE,)),
+    _q(31, "check_frequency", "Portfolio-checking habit", "How often do you check your investment value?", 5, "single", "tolerance",
+       {"Several times a day": 10, "Daily": 30, "Weekly": 60, "Monthly": 85, "Quarterly or less": 95}, 0.6),
+    _q(32, "priority", "Avoid losses vs growth", "What is more important to you?", 5, "single", "tolerance",
+       {"Avoiding losses": 5, "Protecting capital while earning some growth": 35, "Balancing growth and stability": 60,
+        "Maximising long-term growth despite volatility": 95}, 1.2),
+    # ------------------------------------------------------------------ F. Risk capacity
+    _q(33, "job_security", "Income security", "How secure is your current employment / main income source?", 6, "single", "capacity",
+       {"Highly secure and diversified": 100, "Reasonably secure": 75, "Some uncertainty": 45, "Highly variable / at risk": 15,
+        "No current regular income": 5}, 0.9),
+    _q(34, "income_gap_cover", "Cover if income stopped", "If your income stopped, how long could you meet essential expenses without selling investments?",
+       6, "single", "capacity",
+       {"Less than 1 month": 5, "1–3 months": 25, "3–6 months": 55, "6–12 months": 85, "More than 12 months": 100}, 1.2),
+    _q(35, "committed_share", "EMIs and essentials share", "How much of your monthly household income is committed to EMIs and essential obligations?",
+       6, "single", "capacity", {"Below 20%": 95, "20–35%": 70, "36–50%": 40, "Above 50%": 10, NOT_SURE: None}, 1.0, gaps=(NOT_SURE,)),
+    _q(36, "known_obligation", "Known obligation for this money", "Are you likely to need this invested money for a known obligation?", 6, "single", "capacity",
+       {"Yes, within 1 year": 5, "Yes, in 1–3 years": 25, "Yes, in 3–5 years": 55, "No known obligation for 5+ years": 95, NOT_SURE: None}, 1.0,
+       gaps=(NOT_SURE,)),
+    _q(37, "loss_impact", "Impact of a large fall", "If your investments fell substantially, would your basic lifestyle be affected?", 6, "single", "capacity",
+       {"Yes, significantly": 5, "Yes, somewhat": 30, "Only discretionary spending would be affected": 70,
+        "No, essential needs are funded separately": 100}, 1.5),
+    _q(38, "insurance", "Insurance cover", "Do you have adequate health and life insurance for your circumstances?", 6, "single", "capacity",
+       {"Yes, reviewed recently": 95, "Partially / needs review": 50, "No": 10, "Not sure / not applicable": None}, 1.0, gaps=("Not sure / not applicable",)),
+    # ------------------------------------------------------------------ G. Risk required
+    _q(39, "future_amount_known", "Knows the future amount", "Do you know the approximate future amount needed for your main goal?", 7, "single", "context",
+       _ctx("Yes, calculated", "Rough estimate only", "No")),
+    _q(40, "regular_investment", "Regular investment", "How much can you invest regularly toward this goal?", 7, "single", "context",
+       _ctx("Below ₹2,000 per month", "₹2,000–₹5,000", "₹5,001–₹10,000", "₹10,001–₹25,000", "₹25,001–₹50,000", "Above ₹50,000",
+            "Irregular / lump sum only", NOT_SURE), gaps=(NOT_SURE,)),
+    _q(41, "plan_levers", "What could change", "If the current plan is not on track, what could you realistically change? Select all that apply.", 7, "multi", "context",
+       _ctx("Increase monthly SIP", "Make periodic lump-sum investments", "Extend the goal date", "Reduce the target amount", "Use other assets / income",
+            "No flexibility"), required=False),
+    _q(42, "inflation_choice", "Inflation assumption", "What annual inflation assumption would you like the planning illustration to show?", 7, "single", "goal",
+       _ctx("4%", "5%", "6%", "7%", "Use the tool's disclosed planning assumption", NOT_SURE)),
+    # system / advisor fields (section J of the questionnaire), asked at the end of section 7
+    _q(50, "goal_amount", "Goal amount", "Goal amount, in today's money (₹)", 7, "number", "goal", help="Required to calculate the return your goal needs."),
+    _q(51, "invested", "Already earmarked", "Amount already invested or set aside for this goal (₹; enter 0 if none)", 7, "number", "goal"),
+    _q(52, "monthly_contribution", "Monthly contribution", "Amount you will invest each month toward this goal (₹; enter 0 if none)", 7, "number", "goal"),
+    _q(53, "goal_years", "Exact goal horizon", "Exact years to the goal (optional; leave empty to use the time band chosen in question 20)", 7, "number", "goal",
+       required=False),
+    _q(54, "essential_expenses", "Essential expenses (exact)", "Exact monthly essential expenses (₹, optional; improves the emergency-fund readings)", 7, "number", "context",
+       required=False),
+    _q(55, "monthly_income", "Take-home income (exact)", "Exact monthly household take-home income (₹, optional)", 7, "number", "context", required=False),
+    _q(56, "goal_basis", "Goal amount basis", "Is the goal amount in today's money, or a fixed future amount?", 7, "single", "goal",
+       _ctx("In today's money (rises with inflation)", "A fixed future amount")),
+    # ------------------------------------------------------------------ H. Mutual-fund experience and preferences
+    _q(43, "mf_years", "Mutual-fund experience", "How long have you invested in mutual funds?", 8, "single", "tolerance",
+       {"No experience": 10, "Less than 1 year": 25, "1–3 years": 50, "3–5 years": 70, "More than 5 years": 90}, 0.5),
+    _q(44, "categories_used", "Categories used", "Which mutual-fund categories have you used? Select all that apply.", 8, "multi", "tolerance",
+       {"Overnight / liquid / money market": None, "Short / medium / long duration debt": None, "Large cap / index": None, "Flexi cap / multi cap": None,
+        "Mid cap / small cap": None, "Hybrid / balanced advantage": None, "ELSS": None, "Gold / international": None, "None": None},
        0.4, scorer="breadth", required=False),
-    _q(48, "risk_understanding", "Understanding of risk", "How would you rate your understanding of investment risk?",
-       6, "single", "tolerance",
-       {"Beginner": 10, "Basic": 30, "Intermediate": 55, "Advanced": 80, "Expert": 95}, 0.5),
-    _q(49, "past_loss", "Past loss", "Have you previously experienced a significant loss in your investments?", 6, "single", "context",
-       _ctx("No", "Yes, less than 5%", "Yes, 5–10%", "Yes, 10–20%", "Yes, more than 20%")),
-    _q(50, "accepts_risk_return", "Understands risk-return", "Do you understand that investments with higher expected returns can also "
-       "experience larger losses, and that returns are not guaranteed?", 6, "single", "context",
-       _ctx("Yes, clearly", "I understand partly", "No, I need an explanation")),
-    # ------------------------------------------------------------------ Section 7
-    _q(51, "other_circumstances", "Other circumstances", "Is there any important financial, family, career, or lifestyle circumstance "
-       "that has not been covered above?", 7, "text", "review", required=False),
-    _q(52, "confirmed", "Answers confirmed", "Are the answers provided a fair reflection of your current circumstances and expectations?",
-       7, "single", "review", _ctx("Yes", "No — I would like to review my answers")),
-    _q(53, "additional_info", "Additional information", "Would you like to add any other information that may help explain your "
-       "investment preferences or financial goals?", 7, "text", "review", required=False),
+    _q(45, "risk_understanding", "Understands fund risk", "Do you understand that mutual-fund values can fall and returns are not guaranteed?", 8, "single", "context",
+       _ctx("Yes, clearly", "Somewhat", "No, I need an explanation")),
+    _q(46, "preferences", "Preferences or restrictions", "Do you have any preferences or restrictions?", 8, "multi", "context",
+       _ctx("Prefer passive/index funds", "Prefer active funds", "Avoid certain sectors / themes", "Need liquidity within a specific period",
+            "Tax or other constraints", "No specific preference", "Other"), required=False),
+    # ------------------------------------------------------------------ I. Final confirmation and review
+    _q(47, "best_knowledge", "Answers given to best of knowledge", "Have you provided information to the best of your knowledge?", 9, "single", "review",
+       _ctx("Yes", "No — some answers are estimates")),
+    _q(48, "other_information", "Other information", "Would you like to add any important information about your financial situation or goals?",
+       9, "text", "review", required=False),
+    _q(49, "understands_update", "Understands the assessment may need updating",
+       "Do you understand that this assessment is based on the information provided and may need updating when your circumstances change?",
+       9, "single", "review", _ctx("Yes", "I would like clarification")),
 ]
 
 QUESTIONS_BY_KEY: dict[str, Question] = {q.key: q for q in ALL_QUESTIONS}
@@ -229,23 +242,25 @@ CAPACITY_QUESTIONS = [q for q in ALL_QUESTIONS if q.dimension == "capacity" and 
 TOLERANCE_QUESTIONS = [q for q in ALL_QUESTIONS if q.dimension == "tolerance" and q.scored]
 
 # ------------------------------------------------------------------ lookups derived from answers
-HORIZON_YEARS = {"Within 1 year": 0.75, "1–3 years": 2.0, "3–5 years": 4.0, "5–10 years": 7.5, "More than 10 years": 12.0}
+HORIZON_YEARS = {"Within 1 year": 0.75, "1–3 years": 2.0, "3–5 years": 4.0, "5–7 years": 6.0, "7–10 years": 8.5, "More than 10 years": 12.0}
 
 # Mid-points of the 'temporary decline you could tolerate' bands (fraction of portfolio)
-TOLERABLE_DECLINE = {"0–5%": 0.025, "5–10%": 0.075, "10–15%": 0.125, "15–25%": 0.20, "More than 25%": 0.30}
+TOLERABLE_DECLINE = {"Up to 5%": 0.025, "6–10%": 0.08, "11–15%": 0.13, "16–20%": 0.18, "21–30%": 0.255, "More than 30%": 0.35}
 
-# Equity share range that matches each 'comfortable mix' answer (used only as a comparison note)
-PREFERRED_EQUITY = {
-    "Mostly deposits / high-quality short-term debt": (0.0, 0.10),
-    "Mostly debt with a small equity allocation": (0.10, 0.30),
-    "A balanced mix of debt and equity": (0.40, 0.60),
-    "Mostly equity mutual funds / index funds": (0.70, 0.90),
-    "Predominantly equity and other high-volatility assets": (0.90, 1.00),
-}
+# Years you say you could stay invested if markets fall (used in the liquidity note)
+UNTOUCHED_YEARS = {"No, I may need the money": 0.5, "Possibly for 1–2 years": 1.5, "Yes, for 3–5 years": 4.0, "Yes, for 5–10 years": 7.5,
+                   "Yes, for more than 10 years": 12.0}
 
-# Upper bound of the take-home income band (None = open-ended) - used only for consistency checks
-INCOME_UPPER = {"Below ₹25,000": 25_000, "₹25,000–₹50,000": 50_000, "₹50,000–₹1 lakh": 100_000,
-                "₹1–2 lakh": 200_000, "Above ₹2 lakh": None}
+# Upper bound of the take-home income band (None = open-ended / undisclosed): used only for consistency checks
+INCOME_UPPER = {"Below ₹25,000": 25_000, "₹25,000–₹50,000": 50_000, "₹50,001–₹1,00,000": 100_000, "₹1,00,001–₹2,00,000": 200_000,
+                "₹2,00,001–₹5,00,000": 500_000, "Above ₹5,00,000": None, PREFER_NOT: None}
+
+# Range of each 'regular investment' band, for a consistency check against the exact contribution entered
+CONTRIBUTION_RANGE = {"Below ₹2,000 per month": (0, 2_000), "₹2,000–₹5,000": (2_000, 5_000), "₹5,001–₹10,000": (5_001, 10_000),
+                      "₹10,001–₹25,000": (10_001, 25_000), "₹25,001–₹50,000": (25_001, 50_000), "Above ₹50,000": (50_001, float("inf"))}
+
+INFLATION_CHOICE = {"4%": 0.04, "5%": 0.05, "6%": 0.06, "7%": 0.07}
+DEFAULT_INFLATION = 0.06
 
 
 @dataclass
@@ -254,12 +269,12 @@ class GoalInputs:
     current_investments: float
     monthly_contribution: float
     horizon_years: float
-    inflation_linked: bool = False
-    inflation_rate: float = 0.06
+    inflation_linked: bool = True
+    inflation_rate: float = DEFAULT_INFLATION
 
     @property
     def effective_target(self) -> float:
-        """Target in future rupees (inflated when the goal rises with inflation)."""
+        """Target in future rupees (inflated when the goal is stated in today's money)."""
         if self.inflation_linked:
             return self.goal_amount * (1 + self.inflation_rate) ** self.horizon_years
         return self.goal_amount
@@ -268,23 +283,34 @@ class GoalInputs:
 @dataclass
 class InvestorInputs:
     answers: dict[str, Any] = field(default_factory=dict)
-    inflation_rate: float = 0.06
-    goal_horizon_override: float | None = None   # exact years, overrides the band when set
+    inflation_rate: float | None = None             # None: taken from question 42 (default 6%)
+    goal_horizon_override: float | None = None      # None: taken from S4 (exact years) or the question 20 band
+
+    @property
+    def planning_inflation(self) -> float:
+        if self.inflation_rate is not None:
+            return self.inflation_rate
+        return INFLATION_CHOICE.get(self.answers.get("inflation_choice"), DEFAULT_INFLATION)
 
     @property
     def goal(self) -> GoalInputs | None:
         a = self.answers
         try:
-            years = self.goal_horizon_override or HORIZON_YEARS[a["goal_horizon"]]
-            linked = a.get("goal_inflation") in ("Expected to rise with inflation", "Not sure")
+            years = self.goal_horizon_override or a.get("goal_years") or HORIZON_YEARS[a["goal_horizon"]]
+            linked = a.get("goal_basis") != "A fixed future amount"
             return GoalInputs(float(a["goal_amount"]), float(a["invested"]), float(a["monthly_contribution"]),
-                              float(years), linked, self.inflation_rate)
+                              float(years), linked, self.planning_inflation)
         except (KeyError, TypeError, ValueError):
             return None
 
 
 class ValidationError(ValueError):
     pass
+
+
+def data_gap_questions(answers: dict) -> list[Question]:
+    """Answered questions whose chosen option means the information is not available (never scored as zero)."""
+    return [q for q in ALL_QUESTIONS if q.gaps and answers.get(q.key) in q.gaps]
 
 
 def missing_questions(inputs: InvestorInputs) -> list[Question]:
@@ -307,27 +333,28 @@ def validate(inputs: InvestorInputs) -> None:
     """Raise ValidationError with a readable message on missing or bad input."""
     miss = missing_questions(inputs)
     if miss:
-        raise ValidationError("Unanswered: " + ", ".join(f"Q{q.num}" for q in miss) + ".")
+        raise ValidationError("Unanswered: " + ", ".join(f"Q{q.display_num}" for q in miss) + ".")
     a = inputs.answers
     for q in ALL_QUESTIONS:
         v = a.get(q.key)
         if q.kind == "single" and v is not None and v not in q.options:
-            raise ValidationError(f"Invalid option for Q{q.num}: {v!r}.")
+            raise ValidationError(f"Invalid option for Q{q.display_num}: {v!r}.")
         if q.kind == "multi":
             bad = [x for x in (v or []) if x not in q.options]
             if bad:
-                raise ValidationError(f"Invalid option(s) for Q{q.num}: {bad}.")
+                raise ValidationError(f"Invalid option(s) for Q{q.display_num}: {bad}.")
         if q.kind == "number" and v is not None and v < 0:
-            raise ValidationError(f"Q{q.num} cannot be negative.")
-    events = a["life_events"]
-    if NO_MAJOR in events and len(events) > 1:
-        raise ValidationError(f"Q13: '{NO_MAJOR}' cannot be combined with other life events.")
+            raise ValidationError(f"Q{q.display_num} cannot be negative.")
+    for key, none_label in (("expected_expenses", NONE_EXPECTED), ("categories_used", "None")):
+        picked = a.get(key) or []
+        if none_label in picked and len(picked) > 1:
+            raise ValidationError(f"Q{QUESTIONS_BY_KEY[key].display_num}: '{none_label}' cannot be combined with other choices.")
     if a["goal_amount"] <= 0:
-        raise ValidationError("Q38: the goal amount must be positive.")
+        raise ValidationError("S1: the goal amount must be positive.")
     if a["invested"] == 0 and a["monthly_contribution"] == 0:
-        raise ValidationError("Q39/Q40: enter an amount already invested or a monthly contribution.")
+        raise ValidationError("S2/S3: enter an amount already earmarked or a monthly contribution.")
     g = inputs.goal
     if g is None or not (0.5 <= g.horizon_years <= 50):
         raise ValidationError("Goal horizon must be between 0.5 and 50 years.")
-    if not (0 <= inputs.inflation_rate <= 0.20):
+    if not (0 <= inputs.planning_inflation <= 0.20):
         raise ValidationError("Inflation assumption must be between 0% and 20%.")

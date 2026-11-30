@@ -6,6 +6,7 @@ from datetime import date
 import pandas as pd
 
 from .allocation import Allocation
+from .questionnaire import QUESTIONNAIRE_VERSION
 from .config import DISCLOSURES, METHODOLOGY_VERSION, REVIEW_TRIGGER_TEXT
 from .crash import CrashResult, GoalImpact
 from .funds_catalog import VERIFY_NOTE
@@ -56,7 +57,9 @@ def build_report(risk: RiskResult, alloc: Allocation, feas: GoalFeasibility, cra
     if risk.provisional:
         L.append("> **PROVISIONAL**: see the reliability warnings below.\n")
 
-    L.append("## Section 8 - Assessment")
+    L.append(f"**Overall risk ceiling: {risk.profile}.** Confidence: {risk.confidence}. Questionnaire version {QUESTIONNAIRE_VERSION}. "
+             f"Next review suggested: {risk.next_review:%d %b %Y}" + (f" ({'; '.join(risk.review_reasons)})." if risk.review_reasons else ".") + "\n")
+    L.append("## Assessment")
     L.append("| Assessment | Result | Explanation |\n|---|---|---|")
     L.append(f"| Risk Tolerance | {risk.tolerance_level} ({risk.tolerance:.0f}/100) | {' '.join(risk.explanations['tolerance'][1:]) or '-'} |")
     L.append(f"| Risk Capacity | {risk.capacity_level} ({risk.capacity:.0f}/100) | {' '.join(risk.explanations['capacity'][1:]) or '-'} |")
@@ -70,6 +73,14 @@ def build_report(risk: RiskResult, alloc: Allocation, feas: GoalFeasibility, cra
         L.append("| Indicator | Reading | Status | Basis |\n|---|---|---|---|")
         for h in health:
             L.append(f"| {h['indicator']} | {h['display']} | {h['status']} | {h['note']} |")
+
+    L.append("\n## Data gaps")
+    if risk.data_gaps:
+        L.append("These answers were left out of the scores, not counted as zero:")
+        L += [f"- {g}" for g in risk.data_gaps]
+    else:
+        L.append("No data gaps.")
+    L.append(f"Coverage of weighted questions: capacity {risk.coverage['capacity']:.0%}, tolerance {risk.coverage['tolerance']:.0%}.")
 
     if risk.warnings:
         L.append("\n## Warnings")

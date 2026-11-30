@@ -1,7 +1,7 @@
 """Product-level constants: methodology version and the standing disclosures reused by the app and the reports."""
 from __future__ import annotations
 
-METHODOLOGY_VERSION = "1.1"
+METHODOLOGY_VERSION = "2.0"
 PRODUCT_NAME = "Smart Investor Risk Profile"
 
 DISCLOSURES = [

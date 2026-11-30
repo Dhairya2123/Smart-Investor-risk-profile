@@ -73,20 +73,24 @@ def assess_goal(risk: RiskResult, alloc: Allocation, assumptions: dict | None = 
 
     if not feasible:
         levers = {
-            "Increase monthly contributions": (f"Increase contributions: about {_inr(nm)} a month (vs {_inr(g.monthly_contribution)} now) "
-                                               f"would reach the target at the assumed {ret:.1%} return."),
-            "Extend the investment period": (f"Extend the period: about {ny:.1f} years (vs {g.horizon_years:g}) at your current contribution."
-                                             if ny else "Extending the period alone does not reach the target within 50 years."),
-            "Reduce or revise the target amount": (f"Revise the target: the base case supports about {_inr(f.achievable_today_value)} "
-                                                   f"in today's money (vs {_inr(g.goal_amount)})."),
-            "Review whether a different risk level is appropriate": (f"Review risk: moving to a higher-risk portfolio is NOT automatic, because "
-                                                                     f"your profile is limited by {'capacity' if risk.capacity <= risk.tolerance else 'tolerance'}. "
-                                                                     "Raise capacity first (emergency fund, lower debt, longer horizon)."),
-            "Reconsider the goal": "Reconsider the goal: a smaller, later or phased goal can reduce the pressure on returns.",
+            "Increase monthly contribution": (f"Increase contributions: about {_inr(nm)} a month (vs {_inr(g.monthly_contribution)} now) "
+                                              f"would reach the target at the assumed {ret:.1%} return."),
+            "Extend the time horizon": (f"Extend the period: about {ny:.1f} years (vs {g.horizon_years:g}) at your current contribution."
+                                        if ny else "Extending the period alone does not reach the target within 50 years."),
+            "Reduce the goal amount": (f"Revise the target: the base case supports about {_inr(f.achievable_today_value)} "
+                                       f"in today's money (vs {_inr(g.goal_amount)})."),
+            "Use other savings / income sources": ("Use other sources: a one-off top-up from other savings, a bonus or asset sale could close part of the gap "
+                                                   f"(the base-case shortfall is about {_inr(f.shortfall)} in future rupees)."),
+            "Take more investment risk": (f"Review risk: moving to a higher-risk portfolio is NOT automatic, because "
+                                          f"your risk ceiling is limited by {'capacity' if risk.capacity <= risk.tolerance else 'tolerance'}. "
+                                          "Raise capacity first (emergency fund, lower debt, longer horizon)."),
+            "Need help evaluating options": "Compare the options above with a qualified adviser: contributions, timing and goal size first, risk last.",
         }
-        order = list(levers)
-        if shortfall_preference in levers:
+        levers["Reconsider the goal"] = "Reconsider the goal: a smaller, later or phased goal can reduce the pressure on returns."
+        order = [k for k in levers if k != "Take more investment risk"]       # risk is always shown last, never first
+        if shortfall_preference in order:
             order.remove(shortfall_preference)
             order.insert(0, shortfall_preference)
+        order.append("Take more investment risk")
         f.levers = [levers[k] for k in order]
     return f
