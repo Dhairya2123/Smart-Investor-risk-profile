@@ -1,6 +1,6 @@
 # Smart Investor Risk Profile
 
-An educational tool built from the **53-question Complete Investor Questionnaire**. It profiles an investor on risk tolerance,
+An educational tool built from the **49-question Updated Investor Questionnaire (version 2.0)**. It profiles an investor on risk tolerance,
 risk capacity and risk required, explains the result, checks whether the goal is feasible, shows downside scenarios and their
 effect on the goal, and lists **fund categories to research** for each risk profile.
 **Not investment advice. It never issues buy/sell instructions.**
@@ -19,7 +19,7 @@ In the app, open the Questionnaire tab, either answer the questions or pick a fi
 
 | Tab | What it shows |
 |---|---|
-| 1 Questionnaire | All 53 questions in 7 sections, with progress and validation |
+| 1 Questionnaire | All 49 questions in 9 sections plus 7 goal-detail fields, with progress, save/resume and validation |
 | 2 Assessment | Section 8 table (tolerance, capacity, required, overall profile, goal feasibility, mismatch), the conflict rule, warnings |
 | 3 Goal & allocation | Inflation-adjusted goal feasibility, alternatives if short, illustrative allocation, editable assumptions |
 | 4 Crash scenarios | Hypothetical falls, comparison with your stated tolerable decline, estimated impact on the goal |
@@ -33,7 +33,7 @@ In the app, open the Questionnaire tab, either answer the questions or pick a fi
 
 | File | Purpose |
 |---|---|
-| `smart_investor/questionnaire.py` | The 53 questions as data, options, scores, weights, validation |
+| `smart_investor/questionnaire.py` | The 49 questions as data, options, scores, weights, validation |
 | `smart_investor/risk_engine.py` | Scoring, caps, conflict rule, profile, warnings, explanations |
 | `smart_investor/goal.py` | Goal feasibility and alternatives (needed contribution, years, achievable target) |
 | `smart_investor/allocation.py`, `crash.py` | Allocation bands, projections, crash simulator, goal impact |
@@ -108,3 +108,11 @@ Styling lives in `smart_investor/theme.py` (palette, CSS, header, score cards, d
 **Storage.** `persistence.py` adds consent, an audit log and saved reports; nothing is stored unless you tick the consent box. Users can delete their session's data. On free Streamlit Cloud the disk is ephemeral, so download reports you want to keep.
 
 **Honest limits.** Scoring weights and thresholds are illustrative and unvalidated; filters inferred from scheme names can be wrong; live mfapi.in behaviour was not testable in the build environment; demo holdings and sample NAVs are labelled SYNTHETIC. Methodology version: 1.1. Theme: `smart_investor/theme.py` (default "indigo").
+
+
+## Version 2.0 (updated questionnaire and roadmap)
+- **Questionnaire 2.0:** 49 questions in nine sections plus goal-detail fields S1-S7 (goal amount, amount already set aside, monthly contribution, exact years, exact expenses/income, amount basis). "Not sure" and "Prefer not to disclose" answers are excluded from scores (never counted as zero), listed as **data gaps** and lower the **confidence** (High / Medium / Low). If less than 60% of a dimension's weighted questions are answered the result is provisional.
+- **Risk ceiling rule:** overall = lower of capacity and tolerance; the goal's required return never raises it. Taking more risk is only ever listed last among the options for a shortfall.
+- **Navigation:** Dashboard, Risk Assessment, Risk Profile, Financial Health, MF Research, Fund Comparison, Portfolio Builder, Reports, Monitoring (plus Saved & Profiles and Guide & Settings).
+- **Risk Profile page order:** ceiling and confidence; three scores and binding constraint; conflicts and warnings; goal feasibility; horizon and liquidity; data gaps; next steps and next review date (6 months when the picture is fragile, otherwise 12).
+- Methodology version 2.0; scoring weights and thresholds remain unvalidated.
