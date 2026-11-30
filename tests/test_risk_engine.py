@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from smart_investor import risk_engine as re_
@@ -20,13 +22,13 @@ def test_future_value_lump_sum_only():
 
 
 def test_required_return_roundtrip():
-    g = GoalInputs(1_000_000, 100_000, 5_000, 10)
+    g = GoalInputs(1_000_000, 100_000, 5_000, 10, inflation_linked=False)
     r = required_return(g)
     assert future_value(100_000, 5_000, r, 10) == pytest.approx(1_000_000, rel=1e-4)
 
 
 def test_required_return_uses_inflation_adjusted_target():
-    flat = required_return(GoalInputs(2_000_000, 200_000, 10_000, 10))
+    flat = required_return(GoalInputs(2_000_000, 200_000, 10_000, 10, inflation_linked=False))
     infl = required_return(GoalInputs(2_000_000, 200_000, 10_000, 10, inflation_linked=True, inflation_rate=0.06))
     assert infl > flat
 
@@ -59,10 +61,9 @@ def test_helper_scores_monotonic():
 
 def test_most_cautious_is_conservative_and_strongest_is_aggressive():
     assert run("min").profile == "Conservative"
-    assert run("max", goal_horizon="More than 10 years").profile == "Aggressive"
+    assert run("max").profile == "Aggressive"
 
 
-# ------------------------------------------------------------------ conflict rule from the questionnaire
 def test_overall_is_the_lower_of_capacity_and_tolerance_not_an_average():
     for mode in ("min", "mid", "max"):
         r = run(mode)
@@ -70,25 +71,20 @@ def test_overall_is_the_lower_of_capacity_and_tolerance_not_an_average():
         assert r.profile == min(r.capacity_profile, r.tolerance_profile, key=re_.PROFILES.index)
 
 
+TOL_MAX = dict(reaction_10pct="Invest more if my financial situation allows", tolerable_decline="More than 30%")
+CAP_LOW = dict(emergency_fund="No separate emergency savings", loss_impact="Yes, significantly", emi_share="Above 40%")
+
+
 def test_high_tolerance_cannot_override_low_capacity():
-    r = run("mid", reaction_10pct="Consider investing more", reaction_5_to_4_lakh="Invest additional money",
-            tolerable_decline="More than 25%", preferred_mix="Predominantly equity and other high-volatility assets",
-            uncertainty="I actively seek higher-risk opportunities", underperformance="Consider investing more after reviewing the facts",
-            philosophy="I accept substantial risk for higher potential returns", crash_20pct="Increase investments after reviewing my finances",
-            emergency_fund="No emergency savings", loss_impact="Severely affected", debt_burden="More than 35%")
-    assert r.tolerance > 80 and r.capacity <= 30
+    r = run("mid", **TOL_MAX, **CAP_LOW)
+    assert r.capacity <= 40 and r.tolerance > r.capacity
     assert r.profile in ("Conservative", "Moderately Conservative")
     assert "TOLERANCE_ABOVE_CAPACITY" in r.codes and r.mismatch
 
 
 def test_high_capacity_low_tolerance_follows_tolerance():
-    base = uniform_answers("max")
-    ans = with_overrides(base, reaction_10pct="Sell all investments immediately", reaction_5_to_4_lakh="Withdraw the remaining amount",
-                         tolerable_decline="0–5%", preferred_mix="Mostly deposits / high-quality short-term debt",
-                         uncertainty="I strongly dislike uncertainty", underperformance="Exit immediately",
-                         philosophy="Protecting capital is my top priority", crash_20pct="Exit the market", check_frequency="Several times a day")
-    r = assess(InvestorInputs(ans))
-    assert r.capacity > 70 and r.tolerance < 20 and r.profile == "Conservative"
+    r = run("max", reaction_10pct="Sell most investments to prevent further loss", tolerable_decline="Up to 5%")
+    assert r.tolerance < r.capacity and r.overall == pytest.approx(r.tolerance)
     assert "CAPACITY_ABOVE_TOLERANCE" in r.codes
 
 
@@ -97,62 +93,72 @@ def test_required_risk_never_raises_profile_but_flags_mismatch():
     hard = run("min", goal_amount=20_000_000.0, invested=300_000.0, monthly_contribution=5_000.0)
     assert hard.profile == easy.profile and hard.overall == easy.overall
     assert hard.required > easy.required
-    assert hard.mismatch and "GOAL_UNREALISTIC" in hard.codes
+    assert hard.mismatch and ("GOAL_UNREALISTIC" in hard.codes or "GOAL_RISK_GAP" in hard.codes)
     assert not any(c in easy.codes for c in ("GOAL_RISK_GAP", "GOAL_UNREALISTIC"))
 
 
-def test_non_negotiable_goal_adds_emphasis():
-    r = run("min", goal_amount=3_500_000.0, goal_flexibility="Non-negotiable; cannot be delayed or reduced", goal_inflation="Fixed amount")
-    assert "GOAL_RISK_GAP" in r.codes and any("non-negotiable" in w for w in r.warnings)
+def test_taking_more_risk_as_first_fix_is_flagged_not_obeyed():
+    r = run("mid", shortfall_preference="Take more investment risk")
+    base = run("mid")
+    assert "RISK_AS_FIRST_FIX" in r.codes and r.overall == base.overall
 
 
-# ------------------------------------------------------------------ capacity caps and warnings
-@pytest.mark.parametrize("key,ans,cap", [("emergency_fund", "No emergency savings", 35), ("emergency_fund", "Less than 3 months", 50),
-                                          ("debt_burden", "More than 35%", 40), ("loss_impact", "Severely affected", 30),
-                                          ("unexpected_withdrawal", "Likely", 40)])
+@pytest.mark.parametrize("key,ans,cap", [("emergency_fund", "No separate emergency savings", 35), ("emergency_fund", "1–3 months", 50),
+                                          ("emi_share", "Above 40%", 40), ("loss_impact", "Yes, significantly", 35)])
 def test_capacity_caps(key, ans, cap):
-    r = run("max", goal_horizon="More than 10 years", **{key: ans})
-    assert r.capacity <= cap + 1e-9
-    assert r.caps_applied
+    r = run("max", **{key: ans})
+    assert r.capacity <= cap + 1e-9 and r.caps_applied
 
 
 def test_short_horizon_caps_capacity():
-    r = run("max", withdrawal_horizon="1–3 years")
-    assert r.capacity <= 35 and "NEAR_TERM_LIQUIDITY" in r.codes
-    assert r.liquidity_horizon == 2.0
+    r = run("max", goal_horizon="1–3 years", goal_years=2.0)
+    assert r.capacity <= 35 and r.liquidity_horizon <= 2.0
 
 
-def test_effective_horizon_is_the_shorter_of_withdrawal_and_goal():
-    assert run("max", withdrawal_horizon="More than 10 years", goal_horizon="1–3 years").liquidity_horizon == 2.0
-    assert run("max", withdrawal_horizon="3–5 years", goal_horizon="More than 10 years").liquidity_horizon == 4.0
+def test_effective_horizon_is_the_shorter_of_stated_and_goal():
+    r = run("max", goal_horizon="More than 10 years", goal_years=3.0)
+    assert r.liquidity_horizon == 3.0
 
 
 def test_required_warnings_present():
-    r = run("mid", emergency_fund="Less than 3 months", debt_burden="20–35%", insurance="No meaningful cover", essential_expenses=40_000.0)
+    r = run("mid", emergency_fund="1–3 months", emi_share="31–40%", insurance="No", essential_expenses=40_000.0)
     for c in ("LOW_EMERGENCY_RESERVE", "HIGH_DEBT", "INSURANCE_GAP"):
         assert c in r.codes
-    assert any("240,000" in w for w in r.warnings)   # 6 x essential spend is quoted
+    assert any("240,000" in w for w in r.warnings)
 
 
-def test_clean_profile_has_no_warnings():
-    r = run("max", goal_horizon="More than 10 years", goal_amount=1_500_000.0, goal_inflation="Fixed amount")
-    assert r.warnings == [] and not r.mismatch and not r.provisional
+def test_clean_profile_has_no_mismatch_and_high_confidence():
+    r = run("max")
+    assert not r.mismatch and not r.provisional and r.confidence == "High" and r.data_gaps == []
 
 
 def test_reliability_flags():
-    assert run("mid", accepts_risk_return="No, I need an explanation").provisional
-    assert "ANSWERS_NOT_CONFIRMED" in run("mid", confirmed="No — I would like to review my answers").codes
-    assert "MULTIPLE_GOALS" in run("mid", other_goals="Child's education, ₹30 lakh, 2040").codes
+    assert run("mid", risk_understanding="No, I need an explanation").provisional
+    assert run("mid", understands_update="I would like clarification").provisional
+    assert "ESTIMATED_ANSWERS" in run("mid", best_knowledge="No — some answers are estimates").codes
 
 
 def test_inconsistent_cashflow_flag():
-    r = run("mid", income_band="Below ₹25,000", essential_expenses=20_000.0, discretionary_expenses=8_000.0, monthly_contribution=10_000.0)
+    r = run("mid", monthly_income=30_000.0, essential_expenses=28_000.0, monthly_contribution=10_000.0)
     assert "INCONSISTENT_CASHFLOW" in r.codes
 
 
-def test_prefer_not_to_say_savings_is_neutral():
-    a = run("mid", total_savings="Prefer not to say")
-    assert "total_savings" not in a.breakdown
+# ------------------------------------------------------------------ missing data
+def test_not_sure_is_excluded_not_zero():
+    r = run("mid", tolerable_decline="Not sure")
+    assert "tolerable_decline" not in r.breakdown
+    assert any("tolerable" in g.lower() or "decline" in g.lower() for g in r.data_gaps)
+    assert r.confidence in ("Medium", "High")
+
+
+def test_many_gaps_lower_confidence():
+    r = run("mid", tolerable_decline="Not sure", insurance="Not sure / not applicable", emi_share="Not applicable / unsure")
+    assert r.data_gaps and r.confidence != "High"
+
+
+def test_next_review_is_dated_and_sooner_when_fragile():
+    assert run("max").review_months == 12
+    assert run("min").review_months == 6 and run("min").next_review > date.today()
 
 
 # ------------------------------------------------------------------ monotonic behaviour and explanations
@@ -165,7 +171,7 @@ def test_more_cautious_answer_never_raises_scores():
     base = uniform_answers("mid")
     r0 = assess(InvestorInputs(base))
     for q in ALL_QUESTIONS:
-        if q.kind != "single" or not q.scored:
+        if q.kind != "single" or q.dimension not in ("capacity", "tolerance"):
             continue
         worst, _ = _extreme_labels(q)
         r = assess(InvestorInputs(dict(base, **{q.key: worst})))
@@ -178,16 +184,27 @@ def test_more_cautious_answer_never_raises_scores():
 
 def test_context_answers_do_not_change_scores():
     r0 = run("mid")
-    for key, alt in (("age", "Above 55"), ("employment", "Freelancer / gig worker"), ("lifestyle_priority", "I prioritize experiences and lifestyle spending"),
-                     ("housing", "Own home with a home loan"), ("past_loss", "Yes, more than 20%")):
+    for key, alt in (("age", "Above 55"), ("employment", "Freelancer / gig worker"), ("lifestyle", "I prioritize experiences and lifestyle spending")):
+        q = [x for x in ALL_QUESTIONS if x.key == key][0]
+        if alt not in q.options:
+            alt = [o for o in q.options if o != r0_answer(key)][0]
         r = run("mid", **{key: alt})
         assert (r.capacity, r.tolerance) == (r0.capacity, r0.tolerance), key
+
+
+def r0_answer(key):
+    return uniform_answers("mid")[key]
 
 
 def test_explanations_present_for_every_dimension_and_rule():
     r = run("mid")
     assert set(r.explanations) == {"tolerance", "capacity", "required", "overall"}
     assert "LOWER" in r.rule and "not averaged" in r.rule
+
+
+def test_deterministic():
+    a, b = run("mid"), run("mid")
+    assert (a.capacity, a.tolerance, a.required, a.codes) == (b.capacity, b.tolerance, b.required, b.codes)
 
 
 def test_scores_in_range():

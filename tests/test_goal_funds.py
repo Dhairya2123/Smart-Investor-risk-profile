@@ -37,23 +37,23 @@ def test_feasible_goal_has_no_levers():
 
 
 def test_infeasible_goal_needs_adjustment_with_preferred_lever_first():
-    r = risk_for(goal_amount=6_000_000.0, shortfall_preference="Extend the investment period")
-    f = assess_goal(r, allocation_for(r.profile, r.liquidity_horizon), shortfall_preference="Extend the investment period")
+    r = risk_for(goal_amount=6_000_000.0, shortfall_preference="Extend the time horizon")
+    f = assess_goal(r, allocation_for(r.profile, r.liquidity_horizon), shortfall_preference="Extend the time horizon")
     assert not f.feasible and f.label == "Needs adjustment" and f.shortfall > 0
-    assert len(f.levers) == 5 and f.levers[0].startswith("Extend the period")
+    assert len(f.levers) == 7 and f.levers[0].startswith("Extend the period") and "NOT automatic" in f.levers[-1]
     assert f.needed_monthly > r.goal.monthly_contribution and f.extra_monthly > 0
 
 
 def test_risk_lever_does_not_push_for_more_risk():
     r = risk_for(goal_amount=6_000_000.0)
     f = assess_goal(r, allocation_for(r.profile, r.liquidity_horizon),
-                    shortfall_preference="Review whether a different risk level is appropriate")
-    assert "NOT automatic" in f.levers[0]
+                    shortfall_preference="Take more investment risk")
+    assert "NOT automatic" in f.levers[-1] and "NOT automatic" not in f.levers[0]
 
 
 def test_inflation_linked_target_is_higher():
-    fixed = assess_goal(risk_for(goal_inflation="Fixed amount"), allocation_for("Moderate", 7.5))
-    linked = assess_goal(risk_for(goal_inflation="Expected to rise with inflation"), allocation_for("Moderate", 7.5))
+    fixed = assess_goal(risk_for(goal_basis="A fixed future amount"), allocation_for("Moderate", 7.5))
+    linked = assess_goal(risk_for(goal_basis="In today's money (rises with inflation)"), allocation_for("Moderate", 7.5))
     assert linked.target > fixed.target and linked.achievable_today_value < linked.base_value
 
 

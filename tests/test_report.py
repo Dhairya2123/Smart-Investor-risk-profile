@@ -27,7 +27,7 @@ def make_report(persona="Mid-career family, balanced", with_funds=True):
 
 def test_report_has_section8_rows_rule_and_disclaimer():
     risk, md = make_report()
-    for text in ("Section 8", "Risk Tolerance", "Risk Capacity", "Risk Required", "Overall Risk Profile", "Goal Feasibility",
+    for text in ("Overall risk ceiling", "Confidence", "Data gaps", "Next review", "Risk Tolerance", "Risk Capacity", "Risk Required", "Overall Risk Profile", "Goal Feasibility",
                  "Risk Mismatch", risk.profile, "LOWER", "Fund categories to research", "Hypothetical downside",
                  "Estimated impact on your goal", "Data source, assumptions and limitations", "SYNTHETIC", "REF-001",
                  DISCLAIMER, "not forecasts"):
@@ -38,7 +38,7 @@ def test_report_has_section8_rows_rule_and_disclaimer():
 def test_report_lists_warnings_for_fragile_persona_and_marks_provisional_when_needed():
     _, md = make_report("Brave but financially fragile", with_funds=False)
     assert "## Warnings" in md and "emergency fund" in md.lower()
-    risk = assess(InvestorInputs(dict(PERSONAS_FULL["Mid-career family, balanced"], accepts_risk_return="No, I need an explanation")))
+    risk = assess(InvestorInputs(dict(PERSONAS_FULL["Mid-career family, balanced"], risk_understanding="No, I need an explanation")))
     assert risk.provisional
 
 
