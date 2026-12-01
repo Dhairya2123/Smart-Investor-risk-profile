@@ -13,6 +13,9 @@ import os
 
 # name -> tokens. Pick one with the SI_THEME environment variable (or Streamlit secret); default "ocean".
 PALETTES: dict[str, dict[str, str]] = {
+    "noir": dict(label="Noir & yellow (dark)", base="dark", navy="#0A0A0A", mid="#1A1A1A", primary="#FFD60A", dark="#E6BE00", soft="#FFE766",
+                 accent="#FFD60A", bg="#0A0A0A", card="#141414", ink="#F5F5F5", muted="#9A9A9A", border="#262626", sky="#6D8BFF",
+                 red="#FF6B57", green="#4ADE80", note_bg="#241F0A", note_fg="#FFE766", note_bd="#5C4F12", hero_sub="#C9C9C9", on_primary="#111111"),
     "indigo": dict(label="Indigo night (dark)", base="dark", navy="#070B26", mid="#1B2260", primary="#7C5CFF", dark="#5B3FE0", soft="#B8A8FF",
                    accent="#F5B73B", bg="#0B1030", card="#131A44", ink="#EEF0FF", muted="#A5AEDB", border="#252E66", sky="#4F8DFF",
                    red="#F87171", green="#34D399", note_bg="#2A2310", note_fg="#FCD34D", note_bd="#5C4A12", hero_sub="#B9C2EA"),
@@ -44,7 +47,7 @@ PALETTES: dict[str, dict[str, str]] = {
 def use(name: str) -> None:
     """Switch the active palette: rebinds the colour constants and rebuilds the stylesheet."""
     global NAME, P, NAVY, INK, TEAL, TEAL_DARK, TEAL_LIGHT, SKY, AMBER, RED, GREEN, SLATE, GRID, BORDER, MUTED, CARD, BG, COLORWAY, LEVEL_COLOURS, CSS
-    NAME = name if name in PALETTES else "indigo"
+    NAME = name if name in PALETTES else "noir"
     P = PALETTES[NAME]
     NAVY, INK, TEAL, TEAL_DARK = P["navy"], P["ink"], P["primary"], P["dark"]     # TEAL = the theme's primary colour
     TEAL_LIGHT, SKY, AMBER, RED, GREEN, SLATE = P["soft"], P["sky"], P["accent"], P["red"], P["green"], "#64748B"
@@ -110,7 +113,7 @@ def use(name: str) -> None:
     """
 
 
-NAME = os.environ.get("SI_THEME", "indigo")
+NAME = os.environ.get("SI_THEME", "noir")
 use(NAME)
 
 
@@ -128,7 +131,7 @@ def apply(st, name: str | None = None) -> None:
     """Inject the stylesheet and make the Plotly template the default. Call once, right after set_page_config.
 
     name=None uses SI_THEME or the default "indigo" (dark). The app's base theme is dark, so dark palettes are the supported choices."""
-    chosen = name or os.environ.get("SI_THEME", "indigo")
+    chosen = name or os.environ.get("SI_THEME", "noir")
     use(chosen)
     register_plotly_template()
     st.markdown(CSS, unsafe_allow_html=True)
@@ -163,6 +166,7 @@ def kpi_cards_html(items: list[dict]) -> str:
 def extra_css() -> str:
     """Sidebar navigation, step header, radio cards, landing hero and dashboard widgets (uses the active palette)."""
     dark = P["base"] == "dark"
+    ON = P.get("on_primary", "#FFFFFF")
     side_bg = f"linear-gradient(180deg, {NAVY} 0%, {P['mid']} 160%)" if dark else f"linear-gradient(180deg, {CARD} 0%, {BG} 100%)"
     return f"""<style>
 .stApp {{ background: {('radial-gradient(1200px 600px at 80% -10%, ' + P['mid'] + ' 0%, ' + BG + ' 55%)') if dark else BG}; }}
@@ -175,10 +179,10 @@ section[data-testid="stSidebar"] .block-container {{ padding-top: 1rem; }}
 /* radio options: sidebar nav list, and cards in the main area (React-Aria radios expose data-selected) */
 label[data-testid="stRadioOption"] > div > div:first-child {{ display:none; }}
 section[data-testid="stSidebar"] label[data-testid="stRadioOption"] {{ width:100%; padding: 10px 14px; border-radius: 12px; border: 1px solid transparent; cursor:pointer; margin: 0 0 4px 0; background: transparent; box-shadow:none; }}
-section[data-testid="stSidebar"] label[data-testid="stRadioOption"]:hover {{ background: rgba(124,92,255,.14); }}
-section[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] {{ background: linear-gradient(90deg, {TEAL}, {TEAL_DARK}); border-color: {TEAL}; box-shadow: 0 6px 18px rgba(91,63,224,.35); }}
-section[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] p {{ color:#fff !important; font-weight:600; }}
-.si-side-card {{ margin-top:18px; padding:14px; border-radius:14px; background: rgba(124,92,255,.10); border:1px solid {BORDER}; color:{INK}; font-size:.85rem; }}
+section[data-testid="stSidebar"] label[data-testid="stRadioOption"]:hover {{ background: {TEAL}24; }}
+section[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] {{ background: linear-gradient(90deg, {TEAL}, {TEAL_DARK}); border-color: {TEAL}; box-shadow: 0 6px 18px {TEAL}40; }}
+section[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] p {{ color:{ON} !important; font-weight:600; }}
+.si-side-card {{ margin-top:18px; padding:14px; border-radius:14px; background: {TEAL}1A; border:1px solid {BORDER}; color:{INK}; font-size:.85rem; }}
 .si-side-card small {{ color:{MUTED}; display:block; margin-top:6px; }}
 label[data-testid="stRadioOption"] {{ background:{CARD}; border:1px solid {BORDER}; border-radius:14px; padding:12px 18px; margin: 2px 8px 8px 0; transition: all .12s; cursor:pointer; }}
 label[data-testid="stRadioOption"]:hover {{ border-color:{TEAL}; }}
@@ -205,7 +209,33 @@ label[data-testid="stRadioOption"][data-selected="true"] {{ border-color:{TEAL};
 .si-check {{ list-style:none; padding:0; margin:0; }}
 .si-check li {{ padding:6px 0; color:{INK}; }}
 .si-check li:before {{ content:"✔"; display:inline-block; width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; background:{GREEN}; color:#fff; font-size:.72rem; margin-right:10px; }}
-.stButton > button[kind="primary"] {{ background: linear-gradient(90deg, {TEAL}, {TEAL_DARK}); border:none; padding: .55rem 1.3rem; box-shadow: 0 6px 18px rgba(91,63,224,.35); }}
+.stButton > button[kind="primary"] {{ background: linear-gradient(90deg, {TEAL}, {TEAL_DARK}); color:{ON}; border:none; padding: .55rem 1.3rem; box-shadow: 0 6px 18px {TEAL}40; font-weight:600; }}
+.stButton > button[kind="primary"] p {{ color:{ON}; }}
+/* risk summary card, five risk-tier cards and the category risk table */
+.si-sum {{ border-radius:22px; padding:22px 24px; background: radial-gradient(420px 300px at 0% 0%, {TEAL}30 0%, {CARD} 70%); border:1px solid {BORDER}; height:100%; }}
+.si-sum .k {{ color:{TEAL}; font-weight:600; font-size:.9rem; }}
+.si-sum h3 {{ margin:8px 0 6px 0; color:{INK}; font-size:1.5rem; line-height:1.2; padding:0; }}
+.si-sum .big {{ font-size:3.4rem; font-weight:700; color:{INK}; line-height:1; margin:18px 0 2px 0; }}
+.si-sum .big small {{ font-size:1.4rem; color:{MUTED}; font-weight:500; }}
+.si-sum .rec {{ margin-top:14px; font-size:.9rem; color:{MUTED}; }}
+.si-sum .rec b {{ color:{TEAL}; }}
+.si-tiers {{ display:grid; grid-template-columns: repeat(5, 1fr); gap:12px; }}
+.si-tier {{ border-radius:18px; padding:14px 14px 12px 14px; min-height:230px; display:flex; flex-direction:column; justify-content:space-between;
+  border:1px solid var(--c); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 18%, transparent) 0%, {CARD} 70%); }}
+.si-tier .t {{ color:var(--c); font-size:.85rem; font-weight:600; }}
+.si-tier .n {{ color:{INK}; font-size:.8rem; }}
+.si-tier .n i {{ display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--c); margin-right:6px; }}
+.si-tier .p {{ color:{INK}; font-size:2rem; font-weight:700; line-height:1.1; }}
+.si-tier .m {{ color:{MUTED}; font-size:.74rem; }}
+@media (max-width: 900px) {{ .si-tiers {{ grid-template-columns: repeat(2, 1fr); }} }}
+.si-tbl {{ width:100%; border-collapse:separate; border-spacing:0 8px; }}
+.si-tbl th {{ text-align:left; color:{MUTED}; font-size:.78rem; font-weight:500; padding:0 14px; }}
+.si-tbl td {{ background:{CARD}; padding:14px; color:{INK}; font-size:.9rem; vertical-align:middle; }}
+.si-tbl td:first-child {{ border-radius:12px 0 0 12px; font-weight:600; }}
+.si-tbl td:last-child {{ border-radius:0 12px 12px 0; }}
+.si-tbl .dot {{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; }}
+.si-tbl .wbar {{ display:inline-block; height:6px; border-radius:999px; background:{TEAL}; vertical-align:middle; margin-right:8px; }}
+.si-tbl .sub {{ color:{MUTED}; font-size:.78rem; font-weight:400; }}
 </style>"""
 
 
@@ -241,3 +271,46 @@ def radar_fig(values: dict[str, float]):
     fig.update_layout(height=330, polar=dict(bgcolor="rgba(0,0,0,0)", radialaxis=dict(range=[0, 100], gridcolor=GRID, tickfont=dict(size=9)),
                       angularaxis=dict(gridcolor=GRID)), showlegend=False, margin=dict(t=30, b=30, l=50, r=50))
     return fig
+
+
+# ------------------------------------------------------------------ risk tiers (category risk overview)
+TIERS = [("Very Low Risk", "#4ADE80"), ("Low Risk", "#FFD60A"), ("Medium Risk", "#6D8BFF"), ("Medium-High Risk", "#FF9A4D"), ("High Risk", "#FF6B57")]
+# indicative risk tier of each fund category (key in funds_catalog.CATEGORIES); educational, not a rating
+TIER_OF = {"liquid": 0, "short_duration": 1, "banking_psu": 1, "equity_savings": 1, "corporate_bond": 1, "conservative_hybrid": 1,
+           "gilt": 2, "balanced_advantage": 2, "nifty50": 3, "flexi": 3, "large_mid": 3, "elss": 3, "aggressive_hybrid": 3, "midcap": 4, "smallcap": 4}
+
+
+def tier_index(category_name: str) -> int:
+    from .funds_catalog import CATEGORIES
+    for key, c in CATEGORIES.items():
+        if c.name == category_name:
+            return TIER_OF.get(key, 2)
+    return 2
+
+
+def tiers_html(df) -> str:
+    """Five risk-tier cards from a shortlist table (Category, Portfolio weight)."""
+    w, n = [0.0] * 5, [0] * 5
+    for _, r in df.iterrows():
+        i = tier_index(r["Category"])
+        w[i] += float(r["Portfolio weight"]); n[i] += 1
+    cards = "".join(f'<div class="si-tier" style="--c:{c}"><div class="t">{name}</div><div><div class="n"><i></i>{["Cash / liquid","Debt & conservative hybrid","Balanced / gilt","Large-cap & diversified equity","Mid & small-cap equity"][k]}</div>'
+                    f'<div class="p">{w[k]:.0%}</div><div class="m">{n[k]} categor{"y" if n[k] == 1 else "ies"}</div></div></div>' for k, (name, c) in enumerate(TIERS))
+    return f'<div class="si-tiers">{cards}</div>'
+
+
+def summary_html(profile: str, score: float, text: str, provisional: bool = False) -> str:
+    return (f'<div class="si-sum"><div class="k">✦ Risk summary</div><h3>Your portfolio ceiling is {profile}' + (" (provisional)" if provisional else "") + '</h3>'
+            f'<div class="big">{score / 10:.1f}<small> / 10</small></div><div class="m" style="color:{MUTED}">Overall risk score (lower of capacity and tolerance)</div>'
+            f'<div class="rec"><b>Note:</b> {text}</div></div>')
+
+
+def category_table_html(df) -> str:
+    rows = ""
+    top = max(float(df["Portfolio weight"].max()), 1e-9)
+    for _, r in df.iterrows():
+        i = tier_index(r["Category"]); name, c = TIERS[i]
+        wv = float(r["Portfolio weight"])
+        rows += (f'<tr><td>{r["Category"]}<div class="sub">{r["Sleeve"]}</div></td><td style="color:{c}"><span class="dot" style="background:{c}"></span>{name}</td>'
+                 f'<td><span class="wbar" style="width:{max(4, int(70 * wv / top))}px"></span>{wv:.1%}</td><td>{r["Role"]}</td></tr>')
+    return f'<table class="si-tbl"><tr><th>Category</th><th>Indicative risk tier</th><th>Portfolio weight</th><th>Role</th></tr>{rows}</table>'
