@@ -44,6 +44,30 @@ def goal_progress(current_value: float, target_future_value: float, years_left: 
     return {"on_track_value": needed_now, "progress": prog, "status": status, "gap": max(0.0, needed_now - current_value)}
 
 
+MIN_XIRR_DAYS = 90
+
+
+def xirr_problem(transactions: pd.DataFrame, current_value: float, as_of: date) -> str | None:
+    """Why XIRR cannot be calculated meaningfully, or None when the inputs are adequate."""
+    if current_value is None or current_value <= 0:
+        return "enter the current holdings value (closing valuation) first."
+    tx = transactions.dropna() if transactions is not None else pd.DataFrame()
+    if len(tx) == 0:
+        return "no dated investment or withdrawal records were entered."
+    try:
+        dates = [pd.Timestamp(d).date() for d in tx["date"]]
+        amounts = [float(a) for a in tx["amount"]]
+    except Exception:
+        return "dates or amounts could not be read."
+    if not any(a > 0 for a in amounts):
+        return "at least one dated investment (positive amount) is required."
+    if any(d > as_of for d in dates):
+        return "a cash flow is dated in the future."
+    if (as_of - min(dates)).days < MIN_XIRR_DAYS:
+        return f"the first cash flow is less than {MIN_XIRR_DAYS} days old, so an annualised figure would be misleading."
+    return None
+
+
 def portfolio_xirr(transactions: pd.DataFrame, current_value: float, as_of: date) -> float:
     """transactions: columns date, amount (investments positive, withdrawals negative). Current value is the closing inflow."""
     flows = [(pd.Timestamp(r["date"]).date(), -float(r["amount"])) for _, r in transactions.iterrows()]

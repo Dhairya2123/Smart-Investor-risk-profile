@@ -82,9 +82,13 @@ def build_report(risk: RiskResult, alloc: Allocation, feas: GoalFeasibility, cra
         L.append("No data gaps.")
     L.append(f"Coverage of weighted questions: capacity {risk.coverage['capacity']:.0%}, tolerance {risk.coverage['tolerance']:.0%}.")
 
-    if risk.warnings:
+    plan_w = []
+    if not feas.feasible:
+        plan_w.append(f"Goal shortfall: base case {_inr(feas.base_value)} against a target of {_inr(feas.target)} (shortfall {_inr(feas.shortfall)}). "
+                      "This does not raise the risk profile; see the alternatives below.")
+    if risk.warnings or plan_w:
         L.append("\n## Warnings")
-        L += [f"- {w}" for w in risk.warnings]
+        L += [f"- {w}" for w in risk.warnings + plan_w]
 
     L.append("\n## Goal feasibility")
     L.append(f"Target {_inr(feas.today_target)} in today's money ({_inr(feas.target)} at the goal date). "
