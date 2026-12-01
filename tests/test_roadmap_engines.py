@@ -259,3 +259,17 @@ def test_material_fund_changes():
     ch = mon.material_changes(before, after)
     assert any("mandate" in c for c in ch) and any("duration" in c for c in ch) and not any("expense" in c for c in ch)
     assert "no longer" in mon.material_changes(before, {})[0]
+
+
+def test_xirr_problem_validation():
+    import pandas as pd
+    from datetime import date, timedelta
+    from smart_investor import monitoring as mon
+    today = date(2026, 11, 30)
+    empty = pd.DataFrame({"date": [], "amount": []})
+    assert "no dated" in mon.xirr_problem(empty, 100000.0, today)
+    assert "closing" in mon.xirr_problem(empty, 0.0, today)
+    recent = pd.DataFrame({"date": [pd.Timestamp(today - timedelta(days=30))], "amount": [1000.0]})
+    assert "90 days" in mon.xirr_problem(recent, 1100.0, today)
+    ok = pd.DataFrame({"date": [pd.Timestamp(today - timedelta(days=400))], "amount": [1000.0]})
+    assert mon.xirr_problem(ok, 1100.0, today) is None
