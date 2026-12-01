@@ -797,6 +797,13 @@ elif PAGE == P_PROFILE:
         st.markdown(f'<div class="si-panel"><h4>1. Overall risk ceiling: {risk.profile}' + (" (provisional)" if risk.provisional else "") +
                     f'</h4>Confidence: <b>{risk.confidence}</b>. {conf_note}<br>{risk.rule}<br><small>Limitations: questionnaire weights and thresholds are unvalidated '
                     'judgements; the result is an educational summary of your answers, not advice.</small></div>', unsafe_allow_html=True)
+        sm1, sm2 = st.columns([1, 2.2])
+        note_txt = (planning_warnings(risk, feas) or risk.warnings or ["No warnings raised. Review again on the date shown below."])[0]
+        sm1.markdown(theme.summary_html(risk.profile, risk.overall, note_txt, risk.provisional), unsafe_allow_html=True)
+        with sm2:
+            st.markdown("##### Portfolio risk overview")
+            st.caption("Your illustrative category mix grouped by indicative risk tier (educational, not a rating or recommendation).")
+            st.markdown(theme.tiers_html(shortlist_df), unsafe_allow_html=True)
         g1, g2 = st.columns([1, 2])
         with g1:
             st.plotly_chart(theme.gauge_fig(risk.overall), width="stretch")
@@ -871,9 +878,11 @@ elif PAGE == P_PROFILE:
         with t_cat:
             st.markdown("#### Fund categories to research")
             st.warning(VERIFY_NOTE)
-            show = shortlist_df.copy()
-            show["Portfolio weight"] = show["Portfolio weight"].map(lambda x: f"{x:.1%}")
-            st.dataframe(show.drop(columns=["Live search term"]), width="stretch", hide_index=True)
+            st.markdown(theme.category_table_html(shortlist_df), unsafe_allow_html=True)
+            with st.expander("Full table with example schemes to research"):
+                show = shortlist_df.copy()
+                show["Portfolio weight"] = show["Portfolio weight"].map(lambda x: f"{x:.1%}")
+                st.dataframe(show.drop(columns=["Live search term"]), width="stretch", hide_index=True)
             with st.expander("Score breakdown by question"):
                 labels = {q.key: q.label for q in ALL_QUESTIONS}
                 labels["horizon"] = "Time horizon (effective)"
@@ -1492,8 +1501,8 @@ elif PAGE == P_GUIDE:
         for r_ in REVIEW_TRIGGER_TEXT:
             st.write("• " + r_)
     with t_s:
-        opts = {"Indigo night (default)": "indigo", "Roadmap navy": "roadmap_dark", "Midnight blue": "midnight"}
-        cur = next((k for k, v in opts.items() if v == st.session_state.get("palette")), "Indigo night (default)")
+        opts = {"Noir & yellow (default)": "noir", "Indigo night": "indigo", "Roadmap navy": "roadmap_dark", "Midnight blue": "midnight"}
+        cur = next((k for k, v in opts.items() if v == st.session_state.get("palette")), "Noir & yellow (default)")
         choice = st.selectbox("Colour palette", list(opts), index=list(opts).index(cur), key="palette_choice")
         st.session_state["palette"] = opts[choice]
         st.caption("The app uses a dark base theme. Light palettes still exist in smart_investor/theme.py (set SI_THEME and the Streamlit theme together).")
