@@ -307,6 +307,15 @@ def render_wizard():
         st.toast("Draft restored.", icon="✅")
     st.markdown(f'<div class="si-step"><span>Step {step} of {TOTAL_STEPS}</span><span>{int(step / TOTAL_STEPS * 100)}%</span></div>', unsafe_allow_html=True)
     st.progress(step / TOTAL_STEPS)
+    done_sec, left_q = [], 0
+    miss_now = {q.key for q in missing_questions(collect_inputs())}
+    for sec in SECTIONS:
+        n_miss = sum(1 for q in ALL_QUESTIONS if q.section == sec and q.key in miss_now)
+        left_q += n_miss
+        done_sec.append("✅" if n_miss == 0 else "●" if sec == step else "○")
+    mins = max(1, round(left_q * 0.3))
+    st.caption(f"Sections: {'  '.join(f'{m} {i}' for i, m in zip(SECTIONS, done_sec))}  (✅ done, ● current, ○ to do)  ·  About {mins} min left ({left_q} required answers to go, roughly 15 minutes for the whole questionnaire). "
+               "Use **Save draft** at any time and download the file to resume on another day; the app does not keep your answers after the session ends.")
     title, intro = SECTIONS[step]
     st.markdown(f'<div class="si-title"><span class="ic">{STEP_ICON[step]}</span>{title}</div>', unsafe_allow_html=True)
     st.caption(intro)
@@ -474,6 +483,59 @@ def report_markdown():
                         st.session_state.get("investor_ref", ""), extras, suitability=suit, health=health, data_as_of=st.session_state.get("data_as_of", ""))
 
 
+DATA_KINDS = {"real": ("🟢 Real historical NAV data", "Fetched from mfapi.in (AMFI NAVs); past performance does not predict future results."),
+              "synthetic": ("🟠 Synthetic demonstration data", "Made-up numbers that only show how the tool works. Nothing here describes a real fund."),
+              "upload": ("🔵 User-uploaded data", "Your own files; accuracy and plan/option consistency are your responsibility.")}
+DATA_LEGEND = ("**Data types used in this app:** 🟢 real historical NAV (mfapi.in) · 🟠 synthetic demonstration data · "
+               "🟣 estimated projections (assumption-based, not forecasts) · ⚪ your own entered assumptions.")
+
+
+def data_kind(note: str) -> str:
+    n = (note or "").upper()
+    return "synthetic" if n.startswith("SYNTHETIC") else "upload" if n.startswith("USER-UPLOADED") else "real"
+
+
+def kind_badge(note: str):
+    label, text = DATA_KINDS[data_kind(note)]
+    st.caption(f"{label}: {text}")
+
+
+def show_compact(df, fmt: dict, core=None, n: int = 6, label: str = "metrics"):
+    """Show the key 4-6 columns first; every other column sits in an expander."""
+    cols = [c for c in (core or []) if c in df.columns] or list(df.columns[:n])
+    cols = cols[:n]
+    if len(df.columns) <= n:
+        st.dataframe(df.style.format({k: v for k, v in fmt.items() if k in df.columns}, na_rep="n/a"), width="stretch")
+        return
+    st.dataframe(df[cols].style.format({k: v for k, v in fmt.items() if k in cols}, na_rep="n/a"), width="stretch")
+    with st.expander(f"All {len(df.columns)} {label} (full table)"):
+        st.dataframe(df.style.format({k: v for k, v in fmt.items() if k in df.columns}, na_rep="n/a"), width="stretch")
+
+
+def score_mapping_rows(risk):
+    from smart_investor.risk_engine import PROFILE_THRESHOLDS
+    lows = [0] + list(PROFILE_THRESHOLDS)
+    highs = list(PROFILE_THRESHOLDS) + [100]
+    return [{"Score range": f"{lo:g} to under {hi:g}" if hi < 100 else f"{lo:g} to 100", "Profile": p, "Your result": "◀ here" if p == risk.profile else ""}
+            for p, lo, hi in zip(PROFILES, lows, highs)]
+
+
+def score_mapping_text(risk):
+    low = "capacity" if risk.capacity <= risk.tolerance else "tolerance"
+    return (f"Overall score {risk.overall:.1f} = the lower of capacity ({risk.capacity:.1f}) and tolerance ({risk.tolerance:.1f}), here {low}. "
+            f"{risk.overall:.1f} falls in the band for {risk.profile}.")
+
+
+def planning_warnings(risk, feas):
+    out = []
+    if not feas.feasible:
+        out.append(f"Goal shortfall: at the illustrative portfolio return of {feas.assumed_return:.1%} the base case reaches ₹{feas.base_value:,.0f} against a target of ₹{feas.target:,.0f} "
+                   f"(shortfall ₹{feas.shortfall:,.0f}). The return needed is "
+                   + ("above 20% a year, which is unrealistic" if feas.required_return is None else f"about {feas.required_return:.1%} a year")
+                   + ". This does not raise your risk profile; consider the contribution, timeline or goal-amount options below.")
+    return out
+
+
 def dq_panel(prefix: str, navs: dict, meta: dict, note: str):
     """Data-quality checks and provenance for the series just loaded."""
     if not navs:
@@ -490,17 +552,21 @@ def dq_panel(prefix: str, navs: dict, meta: dict, note: str):
         pass
     last = max((s.dropna().index[-1] for s in navs.values() if len(s.dropna())), default=None)
     prov = dq.provenance(note.split(".")[0][:120] if note else "unknown", next(iter(navs.values())))
+    prov["kind"] = data_kind(note)
     st.session_state[f"dq_{prefix}"] = (dq.issues_table(issues), prov)
     if last is not None:
         st.session_state["data_as_of"] = last.date().isoformat()
     errs = [i for i in issues if i.severity == "error"]
     label = f"Data quality and source: {len(errs)} error(s), {len(issues) - len(errs)} other note(s)"
     with st.expander(label, expanded=bool(errs)):
+        kind_badge(note)
         st.caption(f"Source: {prov['source']} · latest NAV date: {prov['as_of']} · retrieved {prov['retrieved_at']}")
         if issues:
             st.dataframe(dq.issues_table(issues), hide_index=True, width="stretch")
+        elif prov["kind"] == "synthetic":
+            st.info("No problems flagged, but this is synthetic data, so this says nothing about real investment data.")
         else:
-            st.success("No data-quality problems found by the automatic checks.")
+            st.info("The automatic checks (gaps, stale dates, jumps, duplicates, short history) flagged nothing. This is not a validation of the data's accuracy; compare with the fund house or AMFI.")
     return issues
 
 
@@ -568,15 +634,21 @@ def body_monitoring():
     if prog:
         st.metric("Goal progress", prog["status"], f"{prog['progress']:.0%} of the value needed today")
     st.markdown("**Dated cash flows for XIRR** (investments positive, withdrawals negative)")
-    tx0 = pd.DataFrame({"date": [pd.Timestamp(date.today().replace(year=date.today().year - 2))], "amount": [100000.0]})
-    tx = st.data_editor(tx0, num_rows="dynamic", hide_index=True, key="mon_tx_edit", width="stretch")
+    st.caption("Add each real SIP/lump-sum/withdrawal with its date. The current value above is used as the closing valuation. Leave empty if you have no records.")
+    tx0 = pd.DataFrame({"date": pd.Series([], dtype="datetime64[ns]"), "amount": pd.Series([], dtype="float")})
+    tx = st.data_editor(tx0, num_rows="dynamic", hide_index=True, key="mon_tx_edit", width="stretch",
+                        column_config={"date": st.column_config.DateColumn("Date"), "amount": st.column_config.NumberColumn("Amount (₹)")})
     xirr_val = None
-    if total > 0 and len(tx.dropna()) > 0:
+    problem = mon.xirr_problem(tx, float(total), date.today())
+    if problem:
+        st.info("Insufficient cash-flow data for XIRR: " + problem)
+    else:
         try:
             xirr_val = mon.portfolio_xirr(tx.dropna(), float(total), date.today())
             st.metric("XIRR (annualised, money-weighted)", f"{xirr_val:.1%}")
+            st.caption(f"Based on {len(tx.dropna())} dated flow(s) plus a closing value of ₹{total:,.0f} on {date.today():%d %b %Y}. Past performance does not predict future returns.")
         except Exception as e:
-            st.warning(f"XIRR is not defined for these flows: {e}")
+            st.info(f"Insufficient or inconsistent cash-flow data: {e}")
     last = st.date_input("Date of your last review", value=date.today(), key="mon_last")
     trig = mon.review_triggers({}, {}, drift, last)
     for t in trig:
@@ -728,6 +800,9 @@ elif PAGE == P_PROFILE:
         g1, g2 = st.columns([1, 2])
         with g1:
             st.plotly_chart(theme.gauge_fig(risk.overall), width="stretch")
+            st.caption(score_mapping_text(risk))
+            with st.expander("How the score maps to the category"):
+                st.dataframe(pd.DataFrame(score_mapping_rows(risk)), hide_index=True, width="stretch")
             st.markdown("**Scale:** " + " → ".join(f"**{p}**" if p == risk.profile else p for p in PROFILES))
         with g2:
             # 2. three separate scores
@@ -743,62 +818,72 @@ elif PAGE == P_PROFILE:
         st.markdown("#### 3. Conflicts and warnings")
         for code, w in zip(risk.codes, risk.warnings):
             (st.error if code in ("LOW_EMERGENCY_RESERVE", "HIGH_DEBT", "GOAL_UNREALISTIC") else st.warning)(w)
-        if not risk.warnings:
+        for w in planning_warnings(risk, feas):
+            st.warning(w)
+        if not risk.warnings and feas.feasible:
             st.success("No warnings raised.")
+        elif not risk.warnings:
+            st.caption("The risk questionnaire itself raised no warnings; the planning warning above comes from the goal calculation.")
         if risk.mismatch:
             st.info("The dimensions or the goal disagree. Please review the answers behind the lower score rather than accepting a higher-risk profile.")
-        # 4. goal feasibility and assumptions
-        st.markdown("#### 4. Goal feasibility and assumptions")
-        c1, c2 = st.columns(2)
-        with c1:
-            pie = px.pie(names=["Equity", "Debt", "Cash"], values=[alloc.equity, alloc.debt, alloc.cash], hole=0.55, color_discrete_sequence=[theme.TEAL, theme.SKY, theme.TEAL_LIGHT])
-            pie.update_layout(height=260, margin=dict(t=10, b=10))
-            st.plotly_chart(pie, width="stretch")
-            st.caption("Illustrative allocation for the profile; assumptions can be edited on the Portfolio Builder page.")
-        with c2:
-            st.metric("Goal feasibility", feas.label, delta="base case reaches target" if feas.feasible else f"shortfall ₹{feas.shortfall:,.0f}", delta_color="normal" if feas.feasible else "inverse")
-            st.write(f"Target ₹{goal.goal_amount:,.0f} today" + (f" → **₹{feas.target:,.0f}** in {goal.horizon_years:g} years at {goal.inflation_rate:.0%} inflation" if goal.inflation_linked else " (fixed amount)"))
-            if risk.required_return is not None:
-                st.write(f"Return needed: **{risk.required_return:.1%} a year**.")
-            for l in feas.levers:
-                st.write("• " + l)
-        # 5. horizon and liquidity
-        st.markdown("#### 5. Horizon and liquidity")
-        st.write(f"Effective horizon used for the risk ceiling: **{risk.liquidity_horizon:g} years** (the shorter of the time band and the exact goal years).")
-        for t in risk.caps_applied:
-            st.write("• " + t)
-        # 6. data gaps
-        st.markdown("#### 6. Data gaps")
-        if risk.data_gaps:
-            st.caption("These answers were left out of the scores (not counted as zero). Answering them would raise confidence.")
-            for g in risk.data_gaps:
-                st.write("• " + g)
-        else:
-            st.write("No data gaps.")
-        st.caption(f"Coverage of weighted questions: capacity {risk.coverage['capacity']:.0%}, tolerance {risk.coverage['tolerance']:.0%}.")
-        # 7. next steps and review date
-        st.markdown("#### 7. Next steps and review date")
-        st.markdown(f'<div class="si-panel"><h4>Next review: {risk.next_review:%d %b %Y}</h4>In {risk.review_months} months' +
-                    (": " + "; ".join(risk.review_reasons) if risk.review_reasons else ", or sooner if income, goals, debts or dependants change.") + '</div>', unsafe_allow_html=True)
-        st.markdown(f'<div class="si-panel"><h4>Suitability status: {suit.status}</h4>{suit.headline}</div>', unsafe_allow_html=True)
-        for r in suit.reasons:
-            st.write("• " + r)
-        if suit.actions:
-            st.caption("Options to consider (none is guaranteed): " + " · ".join(suit.actions))
-        st.markdown("#### Fund categories to research")
-        st.warning(VERIFY_NOTE)
-        show = shortlist_df.copy()
-        show["Portfolio weight"] = show["Portfolio weight"].map(lambda x: f"{x:.1%}")
-        st.dataframe(show.drop(columns=["Live search term"]), width="stretch", hide_index=True)
-        with st.expander("Score breakdown by question"):
-            labels = {q.key: q.label for q in ALL_QUESTIONS}
-            labels["horizon"] = "Time horizon (effective)"
-            st.dataframe(pd.Series({labels[k]: v for k, v in risk.breakdown.items()}, name="score (0-100)").to_frame(), width="stretch")
-        with st.expander("Risks, costs, data dates and disclosures"):
-            st.write("Equity can fall sharply; debt and cash can also lose value. Costs (expense ratio, exit load, taxes) reduce returns and are not in these projections.")
-            st.write(f"Methodology version {METHODOLOGY_VERSION}; questionnaire version {QUESTIONNAIRE_VERSION}; calculated {date.today():%d %b %Y}.")
-            for d in DISCLOSURES:
-                st.write("• " + d)
+        t_goal_p, t_hz, t_next, t_cat = st.tabs(["Goal feasibility", "Horizon, liquidity & data gaps", "Next steps & review", "Fund categories & detail"])
+        with t_goal_p:
+            # 4. goal feasibility and assumptions
+            st.markdown("#### 4. Goal feasibility and assumptions")
+            c1, c2 = st.columns(2)
+            with c1:
+                pie = px.pie(names=["Equity", "Debt", "Cash"], values=[alloc.equity, alloc.debt, alloc.cash], hole=0.55, color_discrete_sequence=[theme.TEAL, theme.SKY, theme.TEAL_LIGHT])
+                pie.update_layout(height=260, margin=dict(t=10, b=10))
+                st.plotly_chart(pie, width="stretch")
+                st.caption("Illustrative allocation for the profile; assumptions can be edited on the Portfolio Builder page.")
+            with c2:
+                st.metric("Goal feasibility", feas.label, delta="base case reaches target" if feas.feasible else f"shortfall ₹{feas.shortfall:,.0f}", delta_color="normal" if feas.feasible else "inverse")
+                st.write(f"Target ₹{goal.goal_amount:,.0f} today" + (f" → **₹{feas.target:,.0f}** in {goal.horizon_years:g} years at {goal.inflation_rate:.0%} inflation" if goal.inflation_linked else " (fixed amount)"))
+                if risk.required_return is not None:
+                    st.write(f"Return needed: **{risk.required_return:.1%} a year**.")
+                for l in feas.levers:
+                    st.write("• " + l)
+        with t_hz:
+            # 5. horizon and liquidity
+            st.markdown("#### 5. Horizon and liquidity")
+            st.write(f"Effective horizon used for the risk ceiling: **{risk.liquidity_horizon:g} years** (the shorter of the time band and the exact goal years).")
+            for t in risk.caps_applied:
+                st.write("• " + t)
+            # 6. data gaps
+            st.markdown("#### 6. Data gaps")
+            if risk.data_gaps:
+                st.caption("These answers were left out of the scores (not counted as zero). Answering them would raise confidence.")
+                for g in risk.data_gaps:
+                    st.write("• " + g)
+            else:
+                st.write("No data gaps.")
+            st.caption(f"Coverage of weighted questions: capacity {risk.coverage['capacity']:.0%}, tolerance {risk.coverage['tolerance']:.0%}.")
+        with t_next:
+            # 7. next steps and review date
+            st.markdown("#### 7. Next steps and review date")
+            st.markdown(f'<div class="si-panel"><h4>Next review: {risk.next_review:%d %b %Y}</h4>In {risk.review_months} months' +
+                        (": " + "; ".join(risk.review_reasons) if risk.review_reasons else ", or sooner if income, goals, debts or dependants change.") + '</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="si-panel"><h4>Suitability status: {suit.status}</h4>{suit.headline}</div>', unsafe_allow_html=True)
+            for r in suit.reasons:
+                st.write("• " + r)
+            if suit.actions:
+                st.caption("Options to consider (none is guaranteed): " + " · ".join(suit.actions))
+        with t_cat:
+            st.markdown("#### Fund categories to research")
+            st.warning(VERIFY_NOTE)
+            show = shortlist_df.copy()
+            show["Portfolio weight"] = show["Portfolio weight"].map(lambda x: f"{x:.1%}")
+            st.dataframe(show.drop(columns=["Live search term"]), width="stretch", hide_index=True)
+            with st.expander("Score breakdown by question"):
+                labels = {q.key: q.label for q in ALL_QUESTIONS}
+                labels["horizon"] = "Time horizon (effective)"
+                st.dataframe(pd.Series({labels[k]: v for k, v in risk.breakdown.items()}, name="score (0-100)").to_frame(), width="stretch")
+            with st.expander("Risks, costs, data dates and disclosures"):
+                st.write("Equity can fall sharply; debt and cash can also lose value. Costs (expense ratio, exit load, taxes) reduce returns and are not in these projections.")
+                st.write(f"Methodology version {METHODOLOGY_VERSION}; questionnaire version {QUESTIONNAIRE_VERSION}; calculated {date.today():%d %b %Y}.")
+                for d in DISCLOSURES:
+                    st.write("• " + d)
+
 
 elif PAGE == P_FIN:
     header("Financial Health", "Income, expenses, liabilities, emergency reserves and investable surplus, from your banded answers.")
@@ -887,9 +972,11 @@ elif PAGE == P_REPORT:
 
 elif PAGE in (P_RESEARCH, P_CMP):
     if PAGE == P_RESEARCH:
+        st.markdown(DATA_LEGEND)
         header("MF Research", "Category-wise research, sectors, scorecards and data quality, each with source and as-of date. Educational research, not recommendations.")
         t_cat, t_sec, t_score, t_dq = st.tabs(["Fund categories", "Sectors & dry periods", "Fund scorecard", "Data quality"])
     else:
+        st.markdown(DATA_LEGEND)
         header("Fund Comparison", "Side-by-side comparison of comparable schemes (same category, plan type and option).")
     if PAGE == P_RESEARCH:
         with t_cat:
@@ -940,7 +1027,7 @@ elif PAGE in (P_RESEARCH, P_CMP):
                     st.warning("Some funds do not have a full history for this window; their metrics are not like-for-like.")
                 fmt = {"CAGR": "{:.1%}", "Volatility": "{:.1%}", "Sharpe": "{:.2f}", "Max drawdown": "{:.1%}",
                        "Beta": "{:.2f}", "Expense ratio": "{:.2%}", "Top-10 holdings %": "{:.0%}"}
-                st.dataframe(table.style.format(fmt, na_rep="n/a"), width="stretch")
+                show_compact(table, fmt, ["CAGR", "Volatility", "Sharpe", "Max drawdown", "Expense ratio", "Full window?"], label="metrics")
                 st.caption("Beta needs a benchmark; expense ratio and concentration come from factsheets. "
                            "No single metric (Sharpe or recent return) is a complete fund assessment.")
                 wins = {n: fa.slice_period(navs[n], years) for n in names}
@@ -997,7 +1084,7 @@ elif PAGE in (P_RESEARCH, P_CMP):
                 fmt.update({"History (yrs)": "{:.1f}", "Longest underwater (yrs)": "{:.1f}", "Years since high": "{:.1f}",
                             "Longest negative-1Y spell (yrs)": "{:.1f}", "Longest lag vs benchmark (yrs)": "{:.1f}"})
                 st.markdown("**Dry-period scorecard**")
-                st.dataframe(summ.style.format(fmt, na_rep="n/a"), width="stretch")
+                show_compact(summ, fmt, ["CAGR", "Volatility", "Max drawdown", "Current drawdown", "Longest underwater (yrs)", "History (yrs)"], label="dry-period measures")
                 st.caption("Dry-period risk: High if the longest wait for a new high exceeded 5 years or the series spent over 50% of days more than 10% "
                            "below a prior peak; Moderate at 3 years / 30%. Trend is context only.")
                 warns = sa.horizon_warnings(summ, horizon, tol_dd)
@@ -1128,8 +1215,8 @@ elif PAGE in (P_RESEARCH, P_CMP):
                         sub = {n: f_navs[n] for n in chosen}
                         table = sc.build_table(sub, fs, f_bench, infl2, rf2)
                         scores = sc.score_funds(table, {k: v / 100 for k, v in wts.items()})
-                        st.dataframe(scores.style.format({c: "{:.0f}" for c in scores.columns if c not in ("Data coverage", "Rank")}
-                                                         | {"Data coverage": "{:.0%}", "Rank": "{:.0f}"}, na_rep="n/a"), width="stretch")
+                        show_compact(scores, {c: "{:.0f}" for c in scores.columns if c not in ("Data coverage", "Rank")} | {"Data coverage": "{:.0%}", "Rank": "{:.0f}"},
+                                     ["Rank", "Total score", "Overall", "Data coverage"] + list(scores.columns[:2]), label="theme scores")
                         st.caption("Themes missing data are left out and the remaining weights are rescaled; check 'Data coverage'. With few funds, ranks swing widely.")
                         fl = sc.flags(table)
                         if fl:
@@ -1156,12 +1243,19 @@ elif PAGE in (P_RESEARCH, P_CMP):
                     shown = True
                     tbl, prov = st.session_state[f"dq_{pref}"]
                     st.markdown(f"**{label}**: source {prov['source']} · latest NAV {prov['as_of']} · retrieved {prov['retrieved_at']}")
-                    st.dataframe(tbl, hide_index=True, width="stretch") if len(tbl) else st.success("No problems found.")
+                    st.caption(DATA_KINDS[prov.get("kind", "real")][0] + ": " + DATA_KINDS[prov.get("kind", "real")][1])
+                    if len(tbl):
+                        st.dataframe(tbl, hide_index=True, width="stretch")
+                    elif prov.get("kind") == "synthetic":
+                        st.info("No problems flagged. Synthetic data: this says nothing about real investment data.")
+                    else:
+                        st.info("Automatic checks flagged nothing. They test format, gaps and staleness only; they do not verify accuracy.")
             if not shown:
                 st.info("Load some funds on another tab first.")
 
 elif PAGE in (P_PORT, P_MON):
     if PAGE == P_PORT:
+        st.markdown(DATA_LEGEND)
         header("Portfolio Builder", "Goal-based allocation, category mix, overlap and scenarios. Illustrative, not a recommendation.")
         t_foc, t_goal, t_crash, t_pbld, t_ov, t_debt = st.tabs(["Focused picks", "Goal & allocation", "Crash scenarios", "Portfolio builder", "Overlap & concentration", "Debt stress"])
     else:
