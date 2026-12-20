@@ -140,11 +140,12 @@ def apply(st, name: str | None = None) -> None:
     chosen = name or os.environ.get("SI_THEME", "banking")
     use(chosen)
     register_plotly_template()
-    st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown(extra_css(), unsafe_allow_html=True)
+    st.html(CSS)
+    st.html(extra_css())
     if NAME == "banking":
         from .banking import BANKING_CSS
-        st.markdown(BANKING_CSS, unsafe_allow_html=True)
+        st.html(BANKING_CSS)
+    st.html(workspace_css())
 
 
 def hero_html(title: str, subtitle: str, badges: list[str]) -> str:
@@ -334,3 +335,42 @@ def category_table_html(df) -> str:
         rows += (f'<tr><td>{r["Category"]}<div class="sub">{r["Sleeve"]}</div></td><td style="color:{c}"><span class="dot" style="background:{c}"></span>{name}</td>'
                  f'<td><span class="wbar" style="width:{max(4, int(70 * wv / top))}px"></span>{wv:.1%}</td><td>{r["Role"]}</td></tr>')
     return f'<table class="si-tbl"><tr><th>Category</th><th>Indicative risk tier</th><th>Portfolio weight</th><th>Role</th></tr>{rows}</table>'
+
+
+def workspace_css():
+    return f"""<style>
+    .si-hello {{padding:0}}
+    .ib-cover {{margin-bottom:1rem}}
+    .stApp [data-testid="stSidebar"] .stButton button > div {{width:100%;text-align:left}}
+    .stApp [data-testid="stSidebar"] .stButton button p {{text-align:left}}
+    .stApp [data-testid="stMainBlockContainer"] {{
+        max-width: 1160px; padding: 4rem clamp(1.25rem,4vw,4rem) 5rem;
+    }}
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{gap:.45rem}}
+    .stApp [data-testid="stSidebar"] .stButton button {{
+        background:transparent; border:0; border-left:2px solid transparent;
+        padding:.55rem .85rem; justify-content:flex-start; box-shadow:none;
+    }}
+    .stApp [data-testid="stSidebar"] .stButton button p {{color:{INK}; font-size:.95rem}}
+    .stApp [data-testid="stSidebar"] .stButton button:hover,
+    .stApp [data-testid="stSidebar"] .stButton button[kind="primary"] {{
+        background:{TEAL}18; border-left-color:{TEAL}
+    }}
+    .stApp [data-testid="stSidebar"] .stButton button[kind="primary"] p {{color:{TEAL}}}
+    .stApp [data-testid="stSidebar"] .st-key-subnav .stButton button {{
+        padding:.25rem .6rem .25rem 1.8rem; background:transparent;
+        border:0; min-height:2rem;
+    }}
+    .stApp [data-testid="stSidebar"] .st-key-subnav button p {{font-size:.86rem;color:{MUTED}}}
+    .stApp [data-testid="stSidebar"] .st-key-subnav button:hover p {{color:{TEAL}}}
+    .stApp [data-testid="stMain"] label[data-testid="stRadioOption"] {{
+        padding:.45rem .8rem; margin:0; box-shadow:none;
+    }}
+    @media(max-width:700px) {{
+        .stApp .si-cards {{grid-template-columns:1fr;gap:.5rem}}
+        .stApp .si-card {{padding:12px}}
+        .stApp .si-title {{font-size:1.32rem}}
+        .stApp [role="tablist"] {{gap:2px !important}}
+        .stApp button[role="tab"] {{padding:6px !important}}
+    }}
+    </style>"""
