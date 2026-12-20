@@ -65,7 +65,7 @@ def test_directory_to_comparison(monkeypatch):
         return series, dict(name="Test Direct Growth", category="Equity", fund_house="Test", source="test")
     monkeypatch.setattr(data_loader, "fetch_nav", history)
     at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=100).run()
-    at.sidebar.radio[0].set_value("Fund Directory").run()
+    at.button(key="cta_group_Fund Directory").click().run()
     assert not at.exception
     at.multiselect(key="directory_selection").select("Test Direct Growth (100001)").run()
     next(b for b in at.button if "Compare selected" in b.label).click().run()

@@ -17,13 +17,16 @@ def transfer(target, selections, page):
     st.session_state[target + "_store"] = selections
     st.session_state[target + "_pick"] = list(selections)
     st.session_state[target + "_src"] = "Live from mfapi.in"
+    if target == "sc":
+        st.session_state["research_view"] = "Fund scorecard"
     st.session_state["nav"] = page
 
 
 def directory(get_catalog, shortlist, comparison, research):
     st.caption("Browse published NAVs. A listing does not establish that a scheme is open for new investments.")
-    st.markdown(f"[AMFI Complete NAV Report]({amfi.REPORT_PAGE}) · [Historical NAV provider](https://www.mfapi.in/)")
-    upload = st.file_uploader("Optional AMFI Complete NAV Report (.txt)", type="txt", key="amfi_up")
+    with st.expander("Data sources and report upload"):
+        st.markdown(f"[AMFI Complete NAV Report]({amfi.REPORT_PAGE}) · [Historical NAV provider](https://www.mfapi.in/)")
+        upload = st.file_uploader("Optional AMFI Complete NAV Report (.txt)", type="txt", key="amfi_up")
     if upload:
         try:
             df, source = amfi.parse_report(upload.getvalue()), "Uploaded report • unverified"
@@ -65,7 +68,9 @@ def directory(get_catalog, shortlist, comparison, research):
             st.caption(f"Keyword matches for {words}. Verify the reported category before comparing.")
             df = amfi.search(df, words)
     text = st.text_input("Search by scheme, fund house, code or ISIN", key="directory_q")
-    for col, field, label in zip(st.columns(4), ["amc","category","plan","option"], ["Fund house","Category","Plan","Option"]):
+    with st.expander("Filter by fund house, category, plan or option"):
+        filters = st.columns(2) + st.columns(2)
+    for col, field, label in zip(filters, ["amc","category","plan","option"], ["Fund house","Category","Plan","Option"]):
         selected = col.selectbox(label, ["All"] + sorted(set(df[field]) - {""}), key="dir_" + field)
         if selected != "All":
             df = df[df[field] == selected]
@@ -78,7 +83,8 @@ def directory(get_catalog, shortlist, comparison, research):
     view = df[["code","name","nav","date","amc","category","plan","option","isin","reinvestment_isin"]].copy()
     view["date"] = view.date.dt.strftime("%Y-%m-%d")
     view.columns = ["Code","Scheme","NAV (INR)","NAV date","Fund house","Category","Plan","Option","ISIN","Reinvestment ISIN"]
-    st.dataframe(view, hide_index=True, width="stretch", height=400)
+    detail = st.checkbox("Show all identifiers and plan details")
+    st.dataframe(view if detail else view[["Scheme", "NAV (INR)", "NAV date", "Category"]], hide_index=True, width="stretch", height=360)
     st.download_button("Download filtered directory", view.assign(Source=source).to_csv(index=False).encode("utf-8-sig"),
                        "fund_directory.csv", "text/csv", key="dl_directory")
     choices = {f"{r.name} ({r.code})": r.code for r in df.itertuples()}
