@@ -20,8 +20,8 @@ MIN_COVERAGE = 0.60
 GROUPS = ("equity", "hybrid", "debt", "passive", "other")
 
 # metric -> direction (+1 higher is better, -1 lower is better); scorecard.METRICS supplies the rest.
-EXTRA_DIRECTION = {"sortino": +1, "downside_dev": -1, "alpha": +1, "tracking_diff_abs": -1, "tracking_error": -1, "aum_cr": +1}
-LABELS = {**{k: v[2] for k, v in sc.METRICS.items()}, "sortino": "Sortino ratio", "downside_dev": "Downside deviation", "alpha": "Alpha vs benchmark",
+EXTRA_DIRECTION = {"information_ratio": +1, "sortino": +1, "downside_dev": -1, "alpha": +1, "tracking_diff_abs": -1, "tracking_error": -1, "aum_cr": +1}
+LABELS = {"information_ratio": "Information ratio", **{k: v[2] for k, v in sc.METRICS.items()}, "sortino": "Sortino ratio", "downside_dev": "Downside deviation", "alpha": "Alpha vs benchmark",
           "tracking_diff_abs": "Tracking difference (absolute)", "tracking_error": "Tracking error", "aum_cr": "AUM (Rs crore)"}
 
 
@@ -33,13 +33,13 @@ def direction(metric: str) -> int:
 EQUITY = {"Rolling-return consistency": (0.25, ["median_roll3y", "pct_3y_below_inflation"]),
           "Risk-adjusted performance": (0.20, ["sharpe", "sortino"]),
           "Downside protection": (0.20, ["max_drawdown", "downside_dev", "longest_underwater_years"]),
-          "Benchmark-relative performance": (0.15, ["alpha", "pct_1y_lagging"]),
+          "Benchmark-relative performance": (0.15, ["alpha", "pct_1y_lagging", "information_ratio"]),
           "Cost": (0.10, ["expense_ratio"]),
           "Diversification": (0.10, ["top10_concentration"])}
 HYBRID = {"Rolling-return consistency": (0.25, ["median_roll3y", "pct_3y_below_inflation"]),
           "Risk-adjusted performance": (0.20, ["sharpe", "sortino"]),
           "Downside protection": (0.25, ["max_drawdown", "downside_dev", "longest_underwater_years"]),
-          "Benchmark-relative performance": (0.10, ["alpha", "pct_1y_lagging"]),
+          "Benchmark-relative performance": (0.10, ["alpha", "pct_1y_lagging", "information_ratio"]),
           "Cost": (0.10, ["expense_ratio"]), "Diversification": (0.10, ["top10_concentration"])}
 DEBT = {"Stability (drawdown, volatility)": (0.30, ["max_drawdown", "volatility", "longest_underwater_years"]),
         "Credit quality": (0.25, ["aaa_share"]), "Cost": (0.20, ["expense_ratio"]),
@@ -71,7 +71,8 @@ def extended_table(navs: dict[str, pd.Series], factsheet: pd.DataFrame | None = 
     extra = {}
     for name, s in navs.items():
         a, _ = cm.alpha_beta(s, benchmark, rf) if benchmark is not None else (float("nan"), float("nan"))
-        extra[name] = {"sortino": cm.sortino(s, rf), "downside_dev": cm.downside_deviation(s, rf), "alpha": a,
+        extra[name] = {"information_ratio": cm.information_ratio(s, benchmark) if benchmark is not None else float("nan"),
+                       "sortino": cm.sortino(s, rf), "downside_dev": cm.downside_deviation(s, rf), "alpha": a,
                        "tracking_diff_abs": abs(cm.tracking_difference(s, benchmark)) if benchmark is not None else float("nan"),
                        "tracking_error": cm.tracking_error(s, benchmark) if benchmark is not None else float("nan")}
     e = pd.DataFrame.from_dict(extra, orient="index")

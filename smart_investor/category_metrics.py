@@ -42,6 +42,16 @@ def alpha_beta(nav: pd.Series, bench: pd.Series, rf: float = fa.DEFAULT_RF) -> t
     return a, b
 
 
+def information_ratio(nav: pd.Series, index: pd.Series) -> float:
+    """Annualised mean active return divided by annualised tracking error."""
+    prices = pd.concat([nav, index], axis=1, join="inner").dropna().sort_index()
+    returns = prices.pct_change().dropna()
+    active = returns.iloc[:, 0] - returns.iloc[:, 1]
+    if len(active) < 60 or active.std() < 1e-12:
+        return float("nan")
+    return float(active.mean() / active.std() * np.sqrt(TRADING_DAYS))
+
+
 def tracking_error(nav: pd.Series, index: pd.Series) -> float:
     """Annualised standard deviation of daily return differences between fund and index."""
     df = _aligned(nav, index)

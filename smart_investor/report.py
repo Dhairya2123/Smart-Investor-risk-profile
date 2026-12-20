@@ -13,7 +13,7 @@ from .funds_catalog import VERIFY_NOTE
 from .goal import GoalFeasibility
 from .risk_engine import RiskResult
 
-DISCLAIMER = ("This report is for education only. It is not investment advice and does not recommend buying or selling any "
+DISCLAIMER = ("This report summarises your inputs and model assumptions. It is not investment advice and does not recommend buying or selling any "
               "security. Scenarios and projections rest on stated assumptions, are not forecasts, and past performance does not "
               "guarantee future results. The scoring model must be validated before use in any real financial-advice process.")
 
@@ -22,7 +22,7 @@ LIMITATIONS = [
     "Answers are self-reported and may be inconsistent; the profile is only as good as the answers.",
     "Projections use constant assumed returns; real returns vary by year, and sequence of returns matters.",
     "Only the main goal is modelled; tax, fees and other goals are not.",
-    "Fund categories and example schemes are for research only and may be outdated.",
+    "Check each scheme against its current factsheet and NAV date.",
 ]
 
 
@@ -100,7 +100,7 @@ def build_report(risk: RiskResult, alloc: Allocation, feas: GoalFeasibility, cra
         L.append("\nAlternatives if the plan falls short (none is guaranteed):")
         L += [f"- {l}" for l in feas.levers]
 
-    L.append("\n## Illustrative allocation (educational, not personalised instructions)")
+    L.append("\n## Illustrative allocation (model assumptions, not personalised instructions)")
     L.append(f"Equity {alloc.equity:.0%} | Debt {alloc.debt:.0%} | Cash {alloc.cash:.0%}")
     L.append(f"\nAssumptions: {assumptions_note}")
 

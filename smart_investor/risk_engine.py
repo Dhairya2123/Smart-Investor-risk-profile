@@ -123,6 +123,8 @@ def breadth_score(n_products: int) -> float:
 def question_score(q: Question, answers: dict) -> float | None:
     """0-100 score for one answered question, or None when the answer is not scored (e.g. 'Prefer not to say')."""
     a = answers.get(q.key)
+    if q.key not in answers:
+        return None
     if q.kind == "single":
         return q.options.get(a)
     if q.kind == "multi":
@@ -347,23 +349,23 @@ def assess(inputs: InvestorInputs) -> RiskResult:
         provisional = True
         warn("RISK_RETURN_NOT_UNDERSTOOD", "You indicated you only partly understand, or need an explanation of, the fact that fund values can fall and "
              "returns are not guaranteed. Treat this result as provisional until that is explained.")
-    if a["understands_update"] != "Yes":
+    if not inputs.brief and a["understands_update"] != "Yes":
         provisional = True
         warn("CLARIFICATION_REQUESTED", "You asked for clarification about how this assessment is used, so the result is provisional.")
     estimates = a["best_knowledge"].startswith("No")
     if estimates:
         warn("ESTIMATED_ANSWERS", "You said some answers are estimates, so the result is shown with lower confidence. Update it when you have exact figures.")
-    if a["target_known"] != "Yes, both amount and date are known":
+    if not inputs.brief and a["target_known"] != "Yes, both amount and date are known":
         warn("TARGET_NOT_DEFINED", f"Your goal target is not fully defined ('{a['target_known'].lower()}'). The goal figures used here are your entries "
              "in the goal details and may need refining.")
     if (a.get("other_information") or "").strip():
         warn("ADDITIONAL_INFORMATION", "You added extra information. The tool does not score free text, so review it with the result.")
-    income_cap = a.get("monthly_income") or INCOME_UPPER.get(a["income_band"])
+    income_cap = a.get("monthly_income") or INCOME_UPPER.get(a.get("income_band"))
     spend = (a.get("essential_expenses") or 0) + a["monthly_contribution"]
     if income_cap and spend > income_cap:
         warn("INCONSISTENT_CASHFLOW", f"Stated essential spending plus planned monthly investment ({_money(spend)}) exceeds your stated income "
              f"({_money(income_cap)}). Please re-check the amounts.")
-    rng = CONTRIBUTION_RANGE.get(a["regular_investment"])
+    rng = CONTRIBUTION_RANGE.get(a.get("regular_investment"))
     if rng and not (rng[0] <= a["monthly_contribution"] <= rng[1]):
         warn("INCONSISTENT_CONTRIBUTION", f"You chose '{a['regular_investment']}' for regular investing but entered {_money(a['monthly_contribution'])} a month. "
              "Please make sure they agree.")
@@ -371,7 +373,12 @@ def assess(inputs: InvestorInputs) -> RiskResult:
     # ---- data gaps and confidence
     gap_qs = data_gap_questions(a)
     gaps = [f"Q{q.display_num} {q.label}: '{a[q.key]}'" for q in gap_qs]
+    if inputs.brief:
+        gaps = [f"{q.label}: {a[q.key]}" for q in gap_qs]
     cov_cap, cov_tol = coverage(CAPACITY_QUESTIONS, a), coverage(TOLERANCE_QUESTIONS, a)
+    if inputs.brief:
+        warn("SHORT_FORM", f"25-question assessment. Coverage of full scoring weights: capacity {cov_cap:.0%}, tolerance {cov_tol:.0%}. "
+             "Omitted questions carry no score. Reassess after changes to income, obligations or goals.")
     if min(cov_cap, cov_tol) < MIN_COVERAGE:
         provisional = True
         warn("INCOMPLETE_DATA", f"Too little information was provided to score every dimension reliably (capacity {cov_cap:.0%}, tolerance {cov_tol:.0%} "
@@ -380,7 +387,7 @@ def assess(inputs: InvestorInputs) -> RiskResult:
         warn("DATA_GAPS", f"{len(gaps)} answer(s) were 'not sure' or undisclosed. They were left out of the scores, not counted as zero, so the confidence is reduced.")
     if min(cov_cap, cov_tol) < MIN_COVERAGE or len(gaps) >= 4:
         confidence = "Low"
-    elif gaps or estimates or provisional:
+    elif gaps or estimates or provisional or inputs.brief:
         confidence = "Medium"
     else:
         confidence = "High"
