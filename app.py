@@ -19,7 +19,7 @@ from smart_investor import crash as crash_mod
 from smart_investor import data_quality as dq
 from smart_investor import dry_periods as dp
 from smart_investor import data_loader as dl
-from smart_investor import strategy
+from smart_investor import strategy, sector_strategy
 from smart_investor import finance
 from smart_investor import focused_portfolio as fp_mod
 from smart_investor import fund_analytics as fa
@@ -691,6 +691,67 @@ def body_debt():
     st.caption("YTM is not scored. These are illustrations, not forecasts; convexity and spread-duration are ignored.")
 
 
+def sector_results(navs, source):
+    try:
+        results, exclusions = sector_strategy.compare(navs)
+    except ValueError as exc:
+        st.warning(str(exc))
+        return
+    for name, reason in exclusions.items():
+        st.caption(f"{name} — {reason}")
+    if results.empty:
+        st.info("No eligible sector funds with five years of recent daily NAVs.")
+        return
+    st.caption(f"{source} · Five years ending {results['As of'].iloc[0]}. Sector concentration can amplify losses. Past returns do not predict recovery.")
+    if len(results) < 2:
+        st.info("One eligible fund. Add another peer for a relative ranking.")
+    fmt = {c: "{:.2%}" for c in results if c not in ("Rank", "Score", "As of") and "(days)" not in c}
+    if "Score" in results:
+        fmt["Score"] = "{:.2f}"
+    st.dataframe(results.style.format(fmt), width="stretch")
+    st.caption("Below peak counts calendar days from a high until recovery or the latest NAV. Negative 1Y windows measures how often the trailing year lost money. Both measures use only the five-year window.")
+    with st.expander("How the sector score works"):
+        st.write("Illustrative peer percentiles out of 100. Shorter waits and fewer negative windows score higher. A smaller peak-to-trough loss also scores higher.")
+        st.write(" · ".join(f"{k} {w:.0%}" for k, w in sector_strategy.WEIGHTS.items()))
+    st.download_button("Download sector returns and dry periods", results.to_csv(),
+                       "sector_fund_history.csv", "text/csv", key="download_" + source)
+
+
+def sector_candidates():
+    st.markdown("**Sectoral funds · optional equity research**")
+    st.caption("High risk tolerance, a Moderately Aggressive or Aggressive profile and at least seven years before withdrawal qualify you for this comparison. Your allocation stays unchanged.")
+    catalog = get_catalog()
+    if catalog is None:
+        st.info("Live directory unavailable. Upload NAVs in Fund scorecard and enter Sectoral as the category.")
+        return
+    candidates = sch.filter_catalog(catalog, category="Sectoral / Thematic", plan="Direct", growth_only=True)
+    sectors = sorted(set(candidates["sector"]) - {"General"})
+    if not sectors:
+        st.info("No sector candidates available in the directory.")
+        return
+    sector = st.selectbox("Compare a sector", sectors, index=None, placeholder="Choose a sector")
+    if not sector:
+        return
+    options = {f"{r.name} ({r.code})": r.code for r in candidates[candidates.sector == sector].itertuples()}
+    picks = st.multiselect("Direct Growth candidates", list(options), key="sector_picks_" + sector)
+    st.caption("Names are used to identify candidates. Check each scheme mandate before comparing.")
+    if not picks or not st.checkbox("I verified these Growth funds invest in the same sector",
+                                    key="sector_confirm_" + repr(picks)):
+        return
+    navs = {}
+    for name in picks:
+        try:
+            nav, meta = dl.fetch_nav(options[name])
+        except Exception:
+            st.warning(f"{name} — NAV history unavailable.")
+            continue
+        if not sector_strategy.sector_category(meta.get("category") or ""):
+            st.caption(f"{name} — sectoral category could not be confirmed.")
+            continue
+        navs[name] = nav
+    sector_results(navs, "mfapi.in · " + sector)
+
+
 def profile_scorecard(sub, fs, bench, meta, inflation, rf, issues, note):
     if risk is None:
         st.info("Complete Risk Assessment to rank funds against your profile.")
@@ -702,6 +763,13 @@ def profile_scorecard(sub, fs, bench, meta, inflation, rf, issues, note):
         st.warning(problem)
         return
     category = next(iter(cats.values()))
+    if sector_strategy.sector_category(category):
+        if not sector_strategy.eligible(risk):
+            st.info("Sectoral ranking requires High tolerance, at least a Moderately Aggressive profile and seven years before withdrawal.")
+            return
+        if st.checkbox("I verified the same sector, plan type and Growth option", key="sector_score_" + repr(list(cats.items()))):
+            sector_results(sub, note)
+        return
     group = fsc.group_of(category)
     years = float(risk.liquidity_horizon)
     st.markdown(f"**{risk.profile} · {years:g} years · {category} · {group.title()} model**")
@@ -1059,6 +1127,8 @@ elif PAGE in (P_RESEARCH, P_CMP):
                 st.dataframe(show, width="stretch", hide_index=True)
                 st.caption(f"Weights follow the illustrative allocation (equity {alloc.equity:.0%} / debt {alloc.debt:.0%} / cash {alloc.cash:.0%}). "
                            "Use the 'Live search term' on the Fund comparison tab to pull real NAV data and compare funds in the same category.")
+                if sector_strategy.eligible(risk):
+                    sector_candidates()
                 st.markdown("**One-fund alternatives** (for investors who prefer a single scheme):")
                 st.dataframe(hybrid_alternatives(risk.profile).drop(columns=["Example schemes to research"]), width="stretch", hide_index=True)
                 notes = ["Prefer Direct plans for lower cost, and compare funds only within the same category.",
