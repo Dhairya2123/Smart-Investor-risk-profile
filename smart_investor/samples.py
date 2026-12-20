@@ -112,3 +112,29 @@ PERSONAS_FULL: dict[str, dict] = {
         regular_investment="₹2,000–₹5,000", essential_expenses=25_000.0, monthly_income=30_000.0, income_band="₹25,000–₹50,000"),
     "Mid-career family, balanced": _persona(),
 }
+
+
+# The short questionnaire scores these answers normally, including the liquidity cap.
+_calm = PERSONAS_FULL["Young salaried, long horizon, calm in a crash"]
+_family = PERSONAS_FULL["Mid-career family, balanced"]
+BRIEF_EXAMPLES = {
+    "Meera · Retirement in 2 years": dict(
+        PERSONAS_FULL["Near-retirement, needs money soon"], goal_years=2.0,
+        purposes=["Retirement"], goal_amount=1_300_000.0),
+    "Kabir · Home deposit in 4 years": dict(
+        _family, goal_years=4.0, goal_horizon="3–5 years", purposes=["Home purchase"],
+        goal_amount=1_600_000.0, goal_basis="A fixed future amount",
+        reaction_10pct="Sell some investments", reaction_5_to_4_lakh="Very uncomfortable",
+        tolerable_decline="Up to 5%", return_attitude="I prefer stability, even if returns are lower"),
+    "Priya · Education in 8 years": dict(
+        _family, goal_years=8.0, purposes=["Education"], untouched="Yes, for 5–10 years",
+        known_obligation="No known obligation for 5+ years", essential_withdrawal="No"),
+    "Arjun · Wealth creation over 12 years": dict(_calm, goal_years=12.0),
+    "Nisha · Long-term growth over 18 years": dict(
+        _calm, goal_years=18.0, goal_amount=10_000_000.0, monthly_contribution=30_000.0,
+        reaction_10pct="Invest more if my financial situation allows",
+        reaction_5_to_4_lakh="I understand this can happen and can tolerate it",
+        tolerable_decline="21–30%", return_attitude="I accept significant fluctuations for potentially higher growth"),
+    "Ravi · High tolerance with limited savings": dict(
+        PERSONAS_FULL["Brave but financially fragile"], goal_years=4.0),
+}
