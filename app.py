@@ -637,6 +637,10 @@ def body_overlap():
 def body_monitoring():
     st.subheader("Monitoring: drift, progress and money-weighted return")
     st.caption("Alerts for review only. Nothing here is an instruction to buy or sell.")
+    if sector_strategy.eligible(risk):
+        st.caption("For a sector switch review, open MF Research → Fund categories and compare your holding with same-sector peers.")
+    else:
+        st.caption("If you hold sector funds, review their fit with your current goal and diversified allocation before considering another concentrated fund.")
     target = {"equity": alloc.equity, "debt": alloc.debt, "cash": alloc.cash}
     st.markdown("**Current value of each sleeve (₹)**")
     c1, c2, c3 = st.columns(3)
@@ -691,6 +695,35 @@ def body_debt():
     st.caption("YTM is not scored. These are illustrations, not forecasts; convexity and spread-duration are ignored.")
 
 
+def sector_switch_panel(navs, results, source):
+    st.markdown("#### When to review a switch")
+    st.caption("Select your existing fund from the comparison above. Include it among your picks even if it ranks last.")
+    holding = st.selectbox("Fund you currently hold", list(results.index), index=None,
+                           placeholder="Select a holding", key="held_" + source)
+    if not holding:
+        return
+    review = sector_strategy.switch_review(navs, results, holding)
+    passing = review[review["Review now"]]
+    as_of = pd.Timestamp(results.at[holding, "As of"])
+    next_check = (as_of + pd.DateOffset(months=3)).strftime("%d %b %Y")
+    if passing.empty:
+        st.info(f"No switch signal for {holding}. Review again around {next_check}, or sooner if your goal or the fund mandate changes.")
+    else:
+        st.markdown("**Review now · compare before switching**")
+        for _, row in passing.iterrows():
+            st.write(f"{holding} → {row['Alternative']}")
+            st.caption(f"3Y annualised lead of {row['3Y lead (pp)']:.2f} percentage points. Longest dry period was {row['Dry days saved']} days shorter.")
+        st.warning("Check each purchase or SIP instalment for lock-in, exit load and tax impact. Compare ongoing expenses and holdings overlap. A review signal does not predict future gains or place a trade.")
+        st.caption(f"If you defer, check again around {next_check}.")
+    st.caption("Illustrative rule using three-year returns today and 3, 6 and 9 months earlier. The peer must lead at the latest NAV and at least three of four overlapping checkpoints, have a higher five-year CAGR and score, a shorter longest dry period and no deeper drawdown. pp means percentage points. Negative dry days saved means a longer wait.")
+    st.dataframe(review.style.format({"3Y lead (pp)": "{:+.2f}", "5Y lead (pp)": "{:+.2f}"}),
+                 hide_index=True, width="stretch")
+    review["NAV date"] = as_of.date()
+    review["Next review"] = next_check
+    st.download_button("Download switch review", review.to_csv(index=False), "sector_switch_review.csv",
+                       "text/csv", key="switch_csv_" + source)
+
+
 def sector_results(navs, source):
     try:
         results, exclusions = sector_strategy.compare(navs)
@@ -715,6 +748,8 @@ def sector_results(navs, source):
         st.write(" · ".join(f"{k} {w:.0%}" for k, w in sector_strategy.WEIGHTS.items()))
     st.download_button("Download sector returns and dry periods", results.to_csv(),
                        "sector_fund_history.csv", "text/csv", key="download_" + source)
+    if len(results) >= 2:
+        sector_switch_panel(navs, results, source)
 
 
 def sector_candidates():

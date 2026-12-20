@@ -41,3 +41,32 @@ def test_recovered_and_single_peer():
     assert "Rank" not in result
     assert result.at["fund", "Current below peak (days)"] == 0
     assert result.at["fund", "Longest below peak (days)"] == (dates[-5] - dates[-21]).days
+
+
+def test_switch_direction_and_dry_period_veto():
+    dates = pd.bdate_range("2019-01-01", "2025-12-31")
+    growth = pd.Series(100 * 1.10 ** ((dates - dates[0]).days / 365.25), index=dates)
+    laggard = pd.Series(np.linspace(100, 80, len(dates)), index=dates)
+    navs = {"Old": laggard, "Peer": growth}
+    table, _ = sector.compare(navs, dates[-1])
+    row = sector.switch_review(navs, table, "Old").iloc[0]
+    assert row["Review now"] and row["Alternative"] == "Peer"
+    assert row["3Y leads out of 4"] == 4
+    assert not sector.switch_review(navs, table, "Peer").iloc[0]["Review now"]
+    table.at["Old", "Longest below peak (days)"] = 0
+    assert not sector.switch_review(navs, table, "Old").iloc[0]["Review now"]
+    with pytest.raises(ValueError):
+        sector.switch_review(navs, table, "Unknown")
+
+
+def test_recent_jump_alone_cannot_trigger_review():
+    dates = pd.bdate_range("2019-01-01", "2025-12-31")
+    held = pd.Series(np.linspace(100, 110, len(dates)), index=dates)
+    peer = pd.Series(100., index=dates)
+    peer.iloc[-1] = 120.
+    navs = {"Old": held, "Peer": peer}
+    table, _ = sector.compare(navs, dates[-1])
+    table.at["Old", "Longest below peak (days)"] = 20
+    table.at["Peer", "Score"] = 100
+    row = sector.switch_review(navs, table, "Old").iloc[0]
+    assert row["3Y leads out of 4"] == 1 and not row["Review now"]

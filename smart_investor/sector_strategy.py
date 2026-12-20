@@ -71,3 +71,39 @@ def compare(navs, today=None):
         result.insert(0, "Rank", result.Score.rank(ascending=False, method="min").astype(int))
         result = result.sort_values("Rank")
     return result, excluded
+
+
+def switch_review(navs, results, holding):
+    """Compare one holding with same-sector peers at four quarterly checkpoints."""
+    if holding not in results.index or len(results) < 2:
+        raise ValueError("Select an eligible holding and at least one eligible peer.")
+    end = pd.Timestamp(results.at[holding, "As of"])
+    checkpoints = [end - pd.DateOffset(months=m) for m in (9, 6, 3, 0)]
+    trailing = {}
+    for name in results.index:
+        s = fund_analytics.clean_nav(navs[name]).loc[:end]
+        trailing[name] = fund_analytics.rolling_returns(s, 3).reindex(
+            checkpoints, method="ffill", tolerance=pd.Timedelta(days=10))
+    current = results.loc[holding]
+    rows = []
+    for name, peer in results.drop(index=holding).iterrows():
+        gaps = trailing[name] - trailing[holding]
+        wins = int((gaps > 0).sum())
+        days = int(current["Longest below peak (days)"] - peer["Longest below peak (days)"])
+        reasons = []
+        if gaps.isna().any() or wins < 3 or not gaps.iloc[-1] > 0:
+            reasons.append("needs a 3Y lead now and at least 3 of 4 checkpoints")
+        if peer["5Y CAGR"] <= current["5Y CAGR"]:
+            reasons.append("no 5Y return advantage")
+        if peer["Score"] <= current["Score"]:
+            reasons.append("no overall score advantage")
+        if days <= 0:
+            reasons.append("no shorter dry period")
+        if peer["Worst drawdown"] < current["Worst drawdown"]:
+            reasons.append("deeper drawdown")
+        rows.append({"From": holding, "Alternative": name, "Review now": not reasons,
+                     "3Y leads out of 4": wins, "3Y lead (pp)": 100 * gaps.iloc[-1],
+                     "5Y lead (pp)": 100 * (peer["5Y CAGR"] - current["5Y CAGR"]),
+                     "Dry days saved": days, "Peer score": peer["Score"],
+                     "Reason": " / ".join(reasons) if reasons else "Persistent lead, shorter dry period and no deeper drawdown"})
+    return pd.DataFrame(rows).sort_values(["Review now", "Peer score"], ascending=False)
