@@ -47,6 +47,7 @@ from smart_investor.report import (DISCLAIMER, build_report, eligibility_section
 from smart_investor.risk_engine import PROFILES, assess
 from smart_investor.brief import QUESTIONS as ALL_QUESTIONS, SECTIONS
 from smart_investor.directory import directory
+from smart_investor.samples import BRIEF_EXAMPLES
 from smart_investor.suitability import assess_suitability
 
 st.set_page_config(page_title="Smart Investor Risk Profile", page_icon=":material/account_balance:", layout="wide")
@@ -222,6 +223,52 @@ TOTAL_STEPS = len(SECTIONS)
 STEP_ICON = {i: f"{i:02d}" for i in SECTIONS}
 
 
+def assessment_keys():
+    fields = {"investor_ref", "calculated", "wiz_flag", "wiz_step", "asmt_view", "draft_saved_at",
+              "fund_table", "data_note", "data_as_of", "score_context"}
+    fields.update(QKEY(q.key) for q in ALL_QUESTIONS)
+    fields.update(k for k in st.session_state if k.startswith(("extra_sections", "extra_files", "export_")))
+    return fields
+
+
+def load_example(name):
+    state = st.session_state
+    keys = assessment_keys()
+    if "original_assessment" not in state:
+        state["original_assessment"] = {k: state[k] for k in keys if k in state}
+    for k in keys:
+        state.pop(k, None)
+    state.pop("consent_ok", None)
+    answers = BRIEF_EXAMPLES[name]
+    for q in ALL_QUESTIONS:
+        value = answers[q.key]
+        state[QKEY(q.key)] = list(value) if q.kind == "multi" else value
+    state["example_name"] = name
+    state["investor_ref"] = "Example · " + name
+    state["wiz_step"] = 1
+    _calculate()
+
+
+def restore_assessment():
+    state = st.session_state
+    for k in assessment_keys():
+        state.pop(k, None)
+    state.pop("example_name", None)
+    state.pop("consent_ok", None)
+    state.update(state.pop("original_assessment", {}))
+    goto(P_ASMT)
+
+
+def example_picker():
+    with st.expander("Try a prefilled risk profile"):
+        st.caption("Choose a fictional investor to see the result. You can edit all 25 answers or return to your own draft.")
+        name = st.selectbox("Example investor", list(BRIEF_EXAMPLES), key="example_choice")
+        values = BRIEF_EXAMPLES[name]
+        st.caption(f"Goal ₹{values['goal_amount']:,.0f} · {values['goal_years']:g} years · "
+                   f"Invested ₹{values['invested']:,.0f} · Monthly SIP ₹{values['monthly_contribution']:,.0f}")
+        st.button("Load example and view profile", key="cta_load_example", on_click=load_example, args=(name,))
+
+
 def clear_answers():
     for q in ALL_QUESTIONS:
         st.session_state.pop(QKEY(q.key), None)
@@ -302,6 +349,7 @@ def persistence_log(event: str, detail: str = ""):
 def draft_json() -> str:
     d = {QKEY(q.key): st.session_state.get(QKEY(q.key)) for q in ALL_QUESTIONS}
     d["_form"] = "brief-25"
+    d["_example"] = st.session_state.get("example_name")
     d["investor_ref"] = st.session_state.get("investor_ref", "")
     d["_methodology_version"] = METHODOLOGY_VERSION
     return json.dumps(d, default=str)
@@ -326,6 +374,12 @@ def apply_uploaded_draft():
                  (q.key == "goal_years" and not 0.5 <= v <= 50)))):
                 raise ValueError(f"Invalid answer for {q.label}")
             restored[QKEY(q.key)] = float(v) if q.kind == "number" else v
+        demo = d.get("_example")
+        if isinstance(demo, str) and demo in BRIEF_EXAMPLES:
+            load_example(demo)
+            goto(P_ASMT)
+        elif "example_name" in st.session_state:
+            raise ValueError("Return to your own answers before restoring a personal draft.")
         clear_answers()
         st.session_state.update(restored)
         st.session_state["investor_ref"] = str(d.get("investor_ref", ""))
@@ -351,6 +405,7 @@ def render_wizard():
     st.caption(intro)
 
     if step == 1:
+        example_picker()
         with st.expander("Draft and investor details"):
             st.file_uploader("Restore a downloaded draft (JSON)", type="json", key="draft_up", on_change=apply_uploaded_draft)
             st.button("Clear answers", on_click=clear_answers)
@@ -441,7 +496,7 @@ def need_assessment(key: str = "need"):
 
 def header(title: str, sub: str = ""):
     ref = st.session_state.get("investor_ref")
-    if ref:
+    if ref and not st.session_state.get("example_name"):
         st.caption(f"Investor · {ref}")
     st.markdown(f'<h1 class="si-hello">{html.escape(title)}</h1>', unsafe_allow_html=True)
     if sub:
@@ -885,6 +940,13 @@ def body_focused():
     st.session_state["extra_sections_pb"] = [portfolio_section(prof, eq_h if sel is None else sel, pe if sel is None or sel is eq_h else pdb, float(lump), float(sip))]
 
 # ================================================================== PAGES
+if st.session_state.get("example_name"):
+    st.caption("Fictional example · " + st.session_state["example_name"])
+    with st.container(horizontal=True):
+        st.button("Return to my answers", key="cta_restore_own", on_click=restore_assessment)
+        if PAGE != P_ASMT or st.session_state.get("wiz_step") != 1:
+            st.button("Change example", key="cta_change_example", on_click=goto, args=(P_ASMT, 1, "wizard"))
+
 if PAGE == P_DIRECTORY:
     header("Fund Directory", "Indian mutual funds by scheme code, AMC and published NAV date.")
     directory(get_catalog, shortlist_df, P_CMP, P_RESEARCH)
@@ -895,6 +957,7 @@ elif PAGE == P_DASH:
         with st.container(horizontal=True):
             st.button("Resume assessment" if st.session_state.get("wiz_step") else "Start assessment", type="primary", on_click=goto, args=(P_ASMT, None, "wizard"), key="cta_start")
             st.button("Browse funds", on_click=goto, args=(P_DIRECTORY,), key="cta_directory")
+        example_picker()
         st.caption("For planning only. Fund returns can vary and losses are possible.")
         with st.expander("Assumptions and limitations"):
             st.write(DISCLAIMER)
@@ -1105,16 +1168,19 @@ elif PAGE == P_REPORT:
                                   st.session_state.get("export_roll", 3), st.session_state.get("data_note", ""), feas, impacts, shortlist_df,
                                   {**st.session_state.get("extra_files_pb", {}), **st.session_state.get("extra_files", {}), **st.session_state.get("extra_files_sc", {})})
             d3.download_button("Power BI data (zip)", bundle, file_name="powerbi_data.zip", mime="application/zip", key="dl_bi")
-            st.markdown("**Save this assessment**")
-            st.checkbox("I agree to store my scores and this report (no name, contact or ID details) in this app's database so I can see them later.", key="consent_ok")
-            if st.button("Save assessment and report", disabled=not st.session_state.get("consent_ok"), key="save_all"):
-                conn = persistence.connect()
-                sid = st.session_state["session_id"]
-                persistence.record_consent(conn, sid, "Store scores and report; no personal identifiers")
-                persistence.save_run(conn, sid, risk, alloc.equity, st.session_state.get("investor_ref", ""))
-                persistence.save_report(conn, sid, f"{risk.profile} profile, {date.today():%d %b %Y}", md)
-                conn.close()
-                st.success("Saved. Find it under Saved & Profiles.")
+            if st.session_state.get("example_name"):
+                st.caption("Example profiles are excluded from your saved assessments.")
+            else:
+                st.markdown("**Save this assessment**")
+                st.checkbox("I agree to store my scores and this report (no name, contact or ID details) in this app's database so I can see them later.", key="consent_ok")
+                if st.button("Save assessment and report", disabled=not st.session_state.get("consent_ok"), key="save_all"):
+                    conn = persistence.connect()
+                    sid = st.session_state["session_id"]
+                    persistence.record_consent(conn, sid, "Store scores and report; no personal identifiers")
+                    persistence.save_run(conn, sid, risk, alloc.equity, st.session_state.get("investor_ref", ""))
+                    persistence.save_report(conn, sid, f"{risk.profile} profile, {date.today():%d %b %Y}", md)
+                    conn.close()
+                    st.success("Saved. Find it under Saved & Profiles.")
 
 elif PAGE in (P_RESEARCH, P_CMP):
     if PAGE == P_RESEARCH:

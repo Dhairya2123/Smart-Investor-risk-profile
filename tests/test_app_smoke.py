@@ -93,3 +93,23 @@ def test_grouped_navigation_and_tool_views(monkeypatch):
                 visible = {r.key for r in at.radio}
                 assert ("sec_src" in visible) == (option == "Sectors & dry periods")
                 assert ("sc_src" in visible) == (option == "Fund scorecard")
+
+
+def test_prefilled_profiles_and_restore():
+    from smart_investor.samples import BRIEF_EXAMPLES
+    from smart_investor.risk_engine import PROFILES
+    at = _app()
+    at.session_state["q_monthly_contribution"] = 4321.0
+    at.session_state["investor_ref"] = "Original"
+    for name, profile in zip(BRIEF_EXAMPLES, [*PROFILES, "Conservative"], strict=True):
+        at.selectbox(key="example_choice").select(name).run()
+        at.button(key="cta_load_example").click().run()
+        assert not at.exception and at.session_state["nav"] == "Risk Profile"
+        assert any(f">{profile}<" in m.value for m in at.markdown)
+        at.button(key="res_edit").click().run()
+        assert not at.exception and at.selectbox(key="q_income_stability").value == BRIEF_EXAMPLES[name]["income_stability"]
+    at.button(key="cta_restore_own").click().run()
+    assert not at.exception and "example_name" not in at.session_state
+    assert at.session_state["q_monthly_contribution"] == 4321.0
+    assert at.session_state["investor_ref"] == "Original"
+    assert at.selectbox(key="q_income_stability").value is None
