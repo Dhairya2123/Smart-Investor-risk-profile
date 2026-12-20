@@ -42,19 +42,29 @@ def _read_meta(path: Path, scheme_code) -> dict:
 def fetch_nav(scheme_code: int | str, timeout: int = 20, use_cache: bool = True) -> tuple[pd.Series, dict]:
     """Return (NAV series, meta). Caches the raw response as CSV in data/."""
     import requests
+    import time
+    if not str(scheme_code).isascii() or not str(scheme_code).isdigit():
+        raise ValueError("Invalid scheme code")
     cache = CACHE_DIR / f"nav_{scheme_code}.csv"
     meta_cache = CACHE_DIR / f"meta_{scheme_code}.txt"
-    if use_cache and cache.exists():
+    if use_cache and cache.exists() and time.time() - cache.stat().st_mtime < 21600:
         s = pd.read_csv(cache, index_col=0, parse_dates=True).iloc[:, 0]
         info = _read_meta(meta_cache, scheme_code)
         return s, {**info, "source": "mfapi.in (cached)", "last_updated": s.index[-1].date()}
     r = requests.get(MFAPI_SCHEME.format(code=scheme_code), timeout=timeout)
     r.raise_for_status()
     j = r.json()
+    if str(j.get("meta", {}).get("scheme_code", scheme_code)) != str(scheme_code):
+        raise ValueError("Scheme code mismatch")
     df = pd.DataFrame(j["data"])
+    if not {"nav", "date"} <= set(df):
+        raise ValueError("No historical NAVs available")
     df["date"] = pd.to_datetime(df["date"], format="%d-%m-%Y")
     df["nav"] = pd.to_numeric(df["nav"], errors="coerce")
     s = df.dropna().drop_duplicates("date").set_index("date")["nav"].sort_index()
+    s = s[(s > 0) & np.isfinite(s)]
+    if len(s) < 2:
+        raise ValueError("Insufficient NAV history")
     CACHE_DIR.mkdir(exist_ok=True)
     s.to_csv(cache)
     m = j.get("meta", {})
@@ -72,7 +82,10 @@ def load_csv_nav(path_or_buffer) -> pd.Series:
         raise ValueError("CSV needs 'date' and 'nav' columns.")
     df["date"] = pd.to_datetime(df["date"], dayfirst=True, errors="coerce")
     df["nav"] = pd.to_numeric(df["nav"], errors="coerce")
-    return df.dropna().drop_duplicates("date").set_index("date")["nav"].sort_index()
+    series = df.dropna().drop_duplicates("date").set_index("date")["nav"].sort_index()
+    if len(series) < 2 or not np.isfinite(series).all() or (series <= 0).any():
+        raise ValueError("Provide at least two dated, positive NAVs.")
+    return series
 
 
 def synthetic_nav(name: str, annual_return: float, annual_vol: float, years: float = 6,

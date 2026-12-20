@@ -14,8 +14,8 @@ import pandas as pd
 from .allocation import Allocation
 from .risk_engine import PROFILES
 
-VERIFY_NOTE = ("Educational categories and example schemes to RESEARCH, not recommendations to buy. Example names are from general "
-               "knowledge and may be outdated: verify the current scheme name, category, Direct/Regular plan, expense ratio, AUM, "
+VERIFY_NOTE = ("Category matches are not recommendations to buy. Use Fund Directory for scheme listings and "
+               "verify the current scheme name, category, Direct/Regular plan, expense ratio, AUM, "
                "track record and risk label with the AMC factsheet or AMFI. Past performance does not guarantee future results.")
 
 

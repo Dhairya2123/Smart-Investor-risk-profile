@@ -89,11 +89,11 @@ README_TEXT = """Power BI import guide
 =====================
 1. Power BI Desktop > Get data > Text/CSV, import every CSV in this folder.
 2. assessment.csv has one row (tolerance, capacity, required, overall profile, goal feasibility, mismatch).
-   fund_shortlist.csv lists the fund CATEGORIES to research for the profile (educational, not recommendations).
+   fund_shortlist.csv lists the fund CATEGORIES to research for the profile (not recommendations).
 3. Relationships: fund_metrics[fund] -> nav_history[fund] -> rolling_returns[fund] (many-to-many on fund, or add a Fund dimension).
 4. Suggested visuals: gauge/cards for the three scores, donut for allocation, bar for crash_scenarios and goal_impact,
    line chart (nav_history: date x growth_of_100, legend = fund), drawdown area chart, matrix of fund_metrics.
-5. Add a text box on every page: "Educational only. Not investment advice. Scenarios are not forecasts."
+5. Add a text box on every page: "Portfolio analysis. Not investment advice. Scenarios are not forecasts."
 6. If data_source says SYNTHETIC, the funds are demo data and must not be presented as real performance.
 """
 

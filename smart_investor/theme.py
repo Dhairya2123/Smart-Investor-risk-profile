@@ -11,8 +11,13 @@ import plotly.io as pio
 
 import os
 
-# name -> tokens. Pick one with the SI_THEME environment variable (or Streamlit secret); default "ocean".
+# name -> tokens. Pick one with the SI_THEME environment variable (or Streamlit secret); default "banking".
 PALETTES: dict[str, dict[str, str]] = {
+    "banking": dict(label="Luxury Investment Banking", base="dark", navy="#07121F", mid="#18334A",
+                    primary="#D6B77D", dark="#BD985A", soft="#86BBAE", accent="#E3997A",
+                    bg="#091522", card="#102338", ink="#F6F1E7", muted="#AFBDCA", border="#2B4054",
+                    sky="#88AFD4", red="#EB9587", green="#87C8AC", note_bg="#122337",
+                    note_fg="#C6CFD9", note_bd="#34495A", hero_sub="#CBD5DE", on_primary="#091522"),
     "noir": dict(label="Noir & yellow (dark)", base="dark", navy="#0A0A0A", mid="#1A1A1A", primary="#FFD60A", dark="#E6BE00", soft="#FFE766",
                  accent="#FFD60A", bg="#0A0A0A", card="#141414", ink="#F5F5F5", muted="#9A9A9A", border="#262626", sky="#6D8BFF",
                  red="#FF6B57", green="#4ADE80", note_bg="#241F0A", note_fg="#FFE766", note_bd="#5C4F12", hero_sub="#C9C9C9", on_primary="#111111"),
@@ -47,17 +52,18 @@ PALETTES: dict[str, dict[str, str]] = {
 def use(name: str) -> None:
     """Switch the active palette: rebinds the colour constants and rebuilds the stylesheet."""
     global NAME, P, NAVY, INK, TEAL, TEAL_DARK, TEAL_LIGHT, SKY, AMBER, RED, GREEN, SLATE, GRID, BORDER, MUTED, CARD, BG, COLORWAY, LEVEL_COLOURS, CSS
-    NAME = name if name in PALETTES else "noir"
+    NAME = name if name in PALETTES else "banking"
     P = PALETTES[NAME]
     NAVY, INK, TEAL, TEAL_DARK = P["navy"], P["ink"], P["primary"], P["dark"]     # TEAL = the theme's primary colour
     TEAL_LIGHT, SKY, AMBER, RED, GREEN, SLATE = P["soft"], P["sky"], P["accent"], P["red"], P["green"], "#64748B"
     GRID, BORDER, MUTED, CARD, BG = P["border"], P["border"], P["muted"], P["card"], P["bg"]
     COLORWAY = [TEAL, AMBER, "#1E3A8A" if P["base"] == "light" else "#A78BFA", SKY, RED, SLATE]
+    if NAME == "banking":
+        COLORWAY = [TEAL, SKY, TEAL_LIGHT, AMBER, "#BAA9CE", "#D7DDE5"]
     LEVEL_COLOURS = {"Low": SKY, "Moderate": TEAL, "High": AMBER}
 
     CSS = f"""
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     html, body, [class*="css"], .stApp {{ font-family: 'Inter', system-ui, sans-serif; color: {INK}; }}
     .stApp {{ background: {BG}; }}
     .block-container {{ max-width: 1280px; padding-top: 1.2rem; padding-bottom: 4rem; }}
@@ -113,7 +119,7 @@ def use(name: str) -> None:
     """
 
 
-NAME = os.environ.get("SI_THEME", "noir")
+NAME = os.environ.get("SI_THEME", "banking")
 use(NAME)
 
 
@@ -130,12 +136,15 @@ def register_plotly_template() -> None:
 def apply(st, name: str | None = None) -> None:
     """Inject the stylesheet and make the Plotly template the default. Call once, right after set_page_config.
 
-    name=None uses SI_THEME or the default "indigo" (dark). The app's base theme is dark, so dark palettes are the supported choices."""
-    chosen = name or os.environ.get("SI_THEME", "noir")
+    name=None uses SI_THEME or the default "banking" (dark). The app's base theme is dark, so dark palettes are the supported choices."""
+    chosen = name or os.environ.get("SI_THEME", "banking")
     use(chosen)
     register_plotly_template()
     st.markdown(CSS, unsafe_allow_html=True)
     st.markdown(extra_css(), unsafe_allow_html=True)
+    if NAME == "banking":
+        from .banking import BANKING_CSS
+        st.markdown(BANKING_CSS, unsafe_allow_html=True)
 
 
 def hero_html(title: str, subtitle: str, badges: list[str]) -> str:
@@ -240,10 +249,16 @@ label[data-testid="stRadioOption"][data-selected="true"] {{ border-color:{TEAL};
 
 
 def brand_html() -> str:
+    if NAME == "banking":
+        return ('<div class="ib-brand"><div class="ib-seal">SI</div><div>Smart Investor'
+                '<small>Risk Profile</small></div></div>')
     return '<div class="si-brand"><div class="si-logo">📈</div><div><b>Smart Investor<br>Risk Profile</b></div></div>'
 
 
 def landing_html() -> str:
+    if NAME == "banking":
+        from .banking import landing
+        return landing()
     bars = "".join(f'<g transform="translate({40 + i * 62},{250 - h})">' + "".join(
         f'<ellipse cx="26" cy="{j * 11}" rx="26" ry="8" fill="#E7A93A" stroke="#8A5A10" stroke-width="1.5"/>' for j in range(h // 11)) + "</g>"
         for i, h in enumerate([33, 55, 88, 121, 154]))
@@ -265,16 +280,21 @@ def gauge_fig(score: float, label: str = "Overall risk score"):
     return fig
 
 
+def tint(alpha: float) -> str:
+    r, g, b = (int(TEAL[i:i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
 def radar_fig(values: dict[str, float]):
     names, vals = list(values), list(values.values())
-    fig = go.Figure(go.Scatterpolar(r=vals + vals[:1], theta=names + names[:1], fill="toself", line=dict(color=TEAL), fillcolor="rgba(124,92,255,.35)"))
+    fig = go.Figure(go.Scatterpolar(r=vals + vals[:1], theta=names + names[:1], fill="toself", line=dict(color=TEAL), fillcolor=tint(.24)))
     fig.update_layout(height=330, polar=dict(bgcolor="rgba(0,0,0,0)", radialaxis=dict(range=[0, 100], gridcolor=GRID, tickfont=dict(size=9)),
                       angularaxis=dict(gridcolor=GRID)), showlegend=False, margin=dict(t=30, b=30, l=50, r=50))
     return fig
 
 
 # ------------------------------------------------------------------ risk tiers (category risk overview)
-TIERS = [("Very Low Risk", "#4ADE80"), ("Low Risk", "#FFD60A"), ("Medium Risk", "#6D8BFF"), ("Medium-High Risk", "#FF9A4D"), ("High Risk", "#FF6B57")]
+TIERS = [("Very Low Risk", "#87C8AC"), ("Low Risk", "#88AFD4"), ("Medium Risk", "#D6B77D"), ("Medium-High Risk", "#E3997A"), ("High Risk", "#EB9587")]
 # indicative risk tier of each fund category (key in funds_catalog.CATEGORIES); educational, not a rating
 TIER_OF = {"liquid": 0, "short_duration": 1, "banking_psu": 1, "equity_savings": 1, "corporate_bond": 1, "conservative_hybrid": 1,
            "gilt": 2, "balanced_advantage": 2, "nifty50": 3, "flexi": 3, "large_mid": 3, "elss": 3, "aggressive_hybrid": 3, "midcap": 4, "smallcap": 4}

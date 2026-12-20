@@ -22,7 +22,7 @@ from reportlab.platypus import HRFlowable, ListFlowable, ListItem, Paragraph, Si
 
 from .config import METHODOLOGY_VERSION, PRODUCT_NAME
 
-NAVY, TEAL, GRID = colors.HexColor("#0B1F3A"), colors.HexColor("#0F766E"), colors.HexColor("#CBD5E1")
+NAVY, TEAL, GRID = colors.HexColor("#102338"), colors.HexColor("#88612B"), colors.HexColor("#DAD3C6")
 _FONT_CANDIDATES = [("DejaVuSans", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
                     ("DejaVuSans", "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf")]
 
@@ -69,7 +69,7 @@ def markdown_to_pdf(md: str, title: str = PRODUCT_NAME, methodology_version: str
     h1 = ParagraphStyle("h1", parent=body, fontName=bold, fontSize=18, leading=22, textColor=NAVY, spaceAfter=6)
     h2 = ParagraphStyle("h2", parent=body, fontName=bold, fontSize=13, leading=17, textColor=TEAL, spaceBefore=12, spaceAfter=4)
     h3 = ParagraphStyle("h3", parent=body, fontName=bold, fontSize=11, leading=14, spaceBefore=8, spaceAfter=3)
-    quote = ParagraphStyle("quote", parent=body, leftIndent=8, backColor=colors.HexColor("#FFFBEB"), borderPadding=5, spaceBefore=4, spaceAfter=6)
+    quote = ParagraphStyle("quote", parent=body, leftIndent=8, backColor=colors.HexColor("#F8F5EE"), borderPadding=5, spaceBefore=4, spaceAfter=6)
     cell = ParagraphStyle("cell", parent=body, fontSize=8, leading=10.5)
     cellb = ParagraphStyle("cellb", parent=cell, fontName=bold)
 

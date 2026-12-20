@@ -23,7 +23,7 @@ def test_every_page_renders_without_an_assessment():
 
 def test_wizard_blocks_incomplete_step_and_keeps_answers():
     at = _app()
-    at.session_state["nav"] = "📝  Risk Assessment"
+    at.session_state["nav"] = "Risk Assessment"
     at.run()
     [b for b in at.button if "Continue" in b.label][0].click().run()
     assert at.session_state["wiz_step"] == 1 and at.error
@@ -44,8 +44,9 @@ def test_full_flow_after_loading_an_example():
     at = _app()
     for k, v in PERSONAS_FULL[next(iter(PERSONAS_FULL))].items():
         at.session_state[f"q_{k}"] = v
-    at.session_state["nav"] = "📝  Risk Assessment"
-    at.session_state["wiz_step"] = 9
+    at.session_state["nav"] = "Risk Assessment"
+    at.session_state["q_goal_years"] = 10.0
+    at.session_state["wiz_step"] = 5
     at.run()
     [b for b in at.button if "Calculate" in b.label][0].click().run()
     assert at.session_state["asmt_view"] == "results" and not at.exception
@@ -54,3 +55,14 @@ def test_full_flow_after_loading_an_example():
         at.session_state["nav"] = page
         at.run()
         assert not at.exception, (page, [e.value for e in at.exception])
+
+
+def test_switch_palette_and_restore_banking():
+    at = _app()
+    at.sidebar.radio[0].set_value("Guide & Settings").run()
+    for label, name in [("Noir & yellow", "noir"), ("Luxury Investment Banking (default)", "banking")]:
+        at.selectbox(key="palette_choice").select(label).run()
+        assert not at.exception
+        assert at.session_state["palette"] == name
+    at.sidebar.radio[0].set_value("Dashboard").run()
+    assert any('class="ib-cover"' in m.value for m in at.markdown)

@@ -286,6 +286,8 @@ class InvestorInputs:
     inflation_rate: float | None = None             # None: taken from question 42 (default 6%)
     goal_horizon_override: float | None = None      # None: taken from S4 (exact years) or the question 20 band
 
+    brief: bool = False
+
     @property
     def planning_inflation(self) -> float:
         if self.inflation_rate is not None:
@@ -315,8 +317,9 @@ def data_gap_questions(answers: dict) -> list[Question]:
 
 def missing_questions(inputs: InvestorInputs) -> list[Question]:
     """Required questions that are unanswered or invalid (for the UI progress display)."""
+    from .brief import QUESTIONS
     out = []
-    for q in ALL_QUESTIONS:
+    for q in (QUESTIONS if inputs.brief else ALL_QUESTIONS):
         if not q.required:
             continue
         v = inputs.answers.get(q.key)
@@ -350,9 +353,9 @@ def validate(inputs: InvestorInputs) -> None:
         if none_label in picked and len(picked) > 1:
             raise ValidationError(f"Q{QUESTIONS_BY_KEY[key].display_num}: '{none_label}' cannot be combined with other choices.")
     if a["goal_amount"] <= 0:
-        raise ValidationError("S1: the goal amount must be positive.")
+        raise ValidationError("The goal amount must be positive." if inputs.brief else "S1: the goal amount must be positive.")
     if a["invested"] == 0 and a["monthly_contribution"] == 0:
-        raise ValidationError("S2/S3: enter an amount already earmarked or a monthly contribution.")
+        raise ValidationError("Enter an amount already earmarked or a monthly contribution.")
     g = inputs.goal
     if g is None or not (0.5 <= g.horizon_years <= 50):
         raise ValidationError("Goal horizon must be between 0.5 and 50 years.")

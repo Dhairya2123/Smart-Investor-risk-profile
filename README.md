@@ -1,33 +1,33 @@
-# Smart Investor Risk Profile
+# Smart Investor Risk Profile | Luxury Banking
 
-An educational tool built from the **49-question Updated Investor Questionnaire (version 2.0)**. It profiles an investor on risk tolerance,
-risk capacity and risk required, explains the result, checks whether the goal is feasible, shows downside scenarios and their
-effect on the goal, and lists **fund categories to research** for each risk profile.
-**Not investment advice. It never issues buy/sell instructions.**
+Extract the entire ZIP. From the directory containing app.py run the following commands.
 
-## Quick start
+    python -m pip install -r requirements.txt
+    python -m streamlit run app.py
 
-```bash
-pip install -r requirements.txt
-pytest                 # 130+ tests
-streamlit run app.py   # opens the dashboard (run THIS file; do not use python app.py)
-```
+ReportLab is needed for PDF downloads. For tests also install requirements-dev.txt and run python -m pytest.
 
-In the app, open the Questionnaire tab, either answer the questions or pick a fictional example investor, and press **Calculate my profile**.
+## Fund Directory
 
-## Tabs
+Open Fund Directory without completing a profile or start Risk Assessment to filter by profile category.
 
-| Tab | What it shows |
-|---|---|
-| 1 Questionnaire | All 49 questions in 9 sections plus 7 goal-detail fields, with progress, save/resume and validation |
-| 2 Assessment | Section 8 table (tolerance, capacity, required, overall profile, goal feasibility, mismatch), the conflict rule, warnings |
-| 3 Goal & allocation | Inflation-adjusted goal feasibility, alternatives if short, illustrative allocation, editable assumptions |
-| 4 Crash scenarios | Hypothetical falls, comparison with your stated tolerable decline, estimated impact on the goal |
-| 5 Fund categories | Which fund categories (and example schemes to research) fit the profile, with portfolio weights |
-| 6 Portfolio builder | Enter a lump sum and/or SIP; get rupee amounts by fund category and illustrative low/base/high values at 1, 3, 5 and 10 years (editable assumptions) |
-| 7 Fund comparison | CAGR, volatility, Sharpe, drawdown, beta, rolling returns on sample, live (mfapi.in) or uploaded NAVs |
-| 10 Report & export | Markdown report and Power BI CSV bundle; optional "Save this run" |
-| 11 History | Saved runs (scores only) |
+- Browse the full [AMFI NAV report](https://www.amfiindia.com/net-asset-value/nav-download). Check individual NAV dates. The app caches reports for one hour and offers manual refresh. If downloads fail it tries the last cached AMFI snapshot or a list from MFapi without NAVs.
+- To use the directory offline, download the Complete NAV Report from AMFI as text and upload it in Fund Directory. No fund data is bundled.
+- Choose schemes for Fund Comparison or the scorecard. [MFapi](https://www.mfapi.in/) provides histories by scheme code, cached for six hours. The MFapi scheme directory cache lasts a day. Alternatively upload CSVs with date and nav columns, one per fund, with dates in DD-MM-YYYY format.
+- Verify the code, plan, category and latest date. NAV changes omit cash distributions. Plan, option and category keyword filters may be inaccurate. Clear filters to see all schemes. Check availability and costs with each AMC. Holdings, AUM and expenses require additional factsheet data.
+- Portfolio projections and stress scenarios use planning assumptions. No orders are placed. The app does not provide investment advice.
+
+## Short assessment
+
+The app requires 25 answers across five steps. Net income, essential expenses, goal purpose and inflation are optional. Inflation defaults to 6% for goals in today's money. Download drafts to resume. Older drafts restore matching fields. Supply the exact goal years if missing.
+
+The original question bank and scoring documents remain for reference. smart_investor/brief.py defines the active form. Only selected questions contribute to scores. All hard caps remain. With fully scored answers the short form covers about 65% of capacity weight and 64% of tolerance weight. Confidence is capped at Medium. The two versions may produce different scores and have not been validated for personalised advice.
+
+Local data includes market caches and saved reports. Protect downloaded drafts and the data directory. The project archive omits runtime data.
+
+## Reports and analysis
+
+Reports includes PDF, Markdown and Power BI exports. MF Research includes categories, sector drawdowns, scorecards and data quality. Portfolio Builder provides allocation scenarios and overlap from uploaded holdings. Guide & Settings controls the colour palette.
 
 ## Structure
 
@@ -71,48 +71,3 @@ Change any weight or threshold in `questionnaire.py` / `risk_engine.py`, then ru
 Details, example schemes and a shortlisting checklist are in `docs/FUND_MAPPING.md`. These are **categories and examples to research, not recommendations**;
 names may be outdated, so verify on the AMC factsheet, AMFI or the app's live comparison tab.
 
-## Limitations (read before any real-world use)
-
-- Weights, thresholds and allocation bands are design choices, not regulatory standards; they need validation, user testing and regulatory review.
-- Sample fund data is **synthetic**. Never present it as real performance.
-- mfapi.in is community-run with no uptime guarantee; verify important figures against AMFI or the AMC.
-- Past performance does not guarantee future results; no single metric is a fund recommendation.
-- Only the main goal is modelled. The app stores nothing unless you press "Save this run" (scores only, no personal details).
-
-## Power BI
-
-On the Report & export tab, download `powerbi_data.zip`: CSVs in long format (assessment, warnings, allocation, crash scenarios, goal impact, fund shortlist,
-fund metrics, NAV history, rolling returns) plus `README.txt` with import steps and suggested visuals.
-
-
-## Dry-period, sector and scorecard tabs
-* **8 Sectors & dry periods**: underwater episodes, dry spells, calendar-year heatmap, rotation ranks, correlation, trend context, and notes against your horizon and tolerable decline.
-* **9 Fund scorecard**: within-category percentile ranking from NAV metrics plus factsheet inputs you enter.
-* Report and Power BI export include both when loaded. See `docs/DRY_PERIODS.md`. Sample data here is synthetic.
-
-## Picking live funds
-With "Live from mfapi.in", the Fund comparison, Sectors and Fund scorecard tabs let you filter all schemes by AMC, category, sector/theme, plan
-(Direct/Regular) and name, then pick any number of schemes; picks are kept when you change filters. Filters are inferred from scheme
-names (mfapi.in's list gives only code and name); the AMFI category and fund house are shown for each loaded scheme. The scheme list is
-cached in data/schemes.json for 7 days. If it cannot be loaded, the app falls back to name search.
-
-## Look and feel
-Styling lives in `smart_investor/theme.py` (palette, CSS, header, score cards, default chart template) and `.streamlit/config.toml` (base theme). Change the colour constants at the top of `theme.py` to re-skin the whole app.
-
-## Version 1.1 (roadmap alignment)
-
-**Layout.** A dark, sidebar-driven app with seven pages: Dashboard, Take Assessment (guided 7-step wizard with Back / Save draft / Continue, inline validation, a final review with Edit buttons and a downloadable draft), View Report (risk analysis, lifestyle, financial health, goals, strategy, PDF/Markdown/Power BI export), Fund Research (categories, comparison, sectors and dry periods, category-specific scorecard with eligibility, data quality), Portfolio (goal and allocation, crash scenarios, portfolio builder, overlap and concentration, monitoring with XIRR, debt stress test), Saved & Profiles, and Guide & Settings.
-
-**New engines** (all in `smart_investor/`, each with tests): `finance` (XIRR, financial-health indicators), `suitability`, `category_metrics` (Sortino, alpha, tracking error/difference, rate-shock stress), `data_quality` (NAV checks and provenance), `fund_scoring` (equity / hybrid / debt / passive models), `eligibility` (research eligibility kept separate from rank and from investor fit), `overlap`, `monitoring`, `pdf_report`, and `config` (methodology version and disclosures).
-
-**Storage.** `persistence.py` adds consent, an audit log and saved reports; nothing is stored unless you tick the consent box. Users can delete their session's data. On free Streamlit Cloud the disk is ephemeral, so download reports you want to keep.
-
-**Honest limits.** Scoring weights and thresholds are illustrative and unvalidated; filters inferred from scheme names can be wrong; live mfapi.in behaviour was not testable in the build environment; demo holdings and sample NAVs are labelled SYNTHETIC. Methodology version: 1.1. Theme: `smart_investor/theme.py` (default "indigo").
-
-
-## Version 2.0 (updated questionnaire and roadmap)
-- **Questionnaire 2.0:** 49 questions in nine sections plus goal-detail fields S1-S7 (goal amount, amount already set aside, monthly contribution, exact years, exact expenses/income, amount basis). "Not sure" and "Prefer not to disclose" answers are excluded from scores (never counted as zero), listed as **data gaps** and lower the **confidence** (High / Medium / Low). If less than 60% of a dimension's weighted questions are answered the result is provisional.
-- **Risk ceiling rule:** overall = lower of capacity and tolerance; the goal's required return never raises it. Taking more risk is only ever listed last among the options for a shortfall.
-- **Navigation:** Dashboard, Risk Assessment, Risk Profile, Financial Health, MF Research, Fund Comparison, Portfolio Builder, Reports, Monitoring (plus Saved & Profiles and Guide & Settings).
-- **Risk Profile page order:** ceiling and confidence; three scores and binding constraint; conflicts and warnings; goal feasibility; horizon and liquidity; data gaps; next steps and next review date (6 months when the picture is fragile, otherwise 12).
-- Methodology version 2.0; scoring weights and thresholds remain unvalidated.
