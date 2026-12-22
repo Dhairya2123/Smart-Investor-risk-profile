@@ -32,7 +32,7 @@ from smart_investor import scheme_catalog as sch
 from smart_investor import scorecard as sc
 from smart_investor import sector_analysis as sa
 from smart_investor import technicals as tech
-from smart_investor import theme
+from smart_investor import theme, ocean
 from smart_investor.config import DISCLOSURES, LIMITATIONS, METHODOLOGY_VERSION, PRODUCT_NAME, REVIEW_TRIGGER_TEXT
 from smart_investor.export import build_bundle
 from smart_investor.funds_catalog import CATEGORIES, VERIFY_NOTE, hybrid_alternatives, profile_matrix, shortlist
@@ -93,18 +93,21 @@ NAV_GROUPS = {
     "Reports & records": (P_REPORT, P_PROFILES),
     "Guide & Settings": (P_GUIDE,),
 }
-with st.sidebar:
-    st.markdown(theme.brand_html(), unsafe_allow_html=True)
-    for section, pages in NAV_GROUPS.items():
-        active = PAGE in pages
-        destination = P_PROFILE if section == "My profile" and st.session_state.get("calculated") else pages[0]
-        st.button(section, key="cta_group_" + pages[0], width="stretch",
-                  on_click=goto, args=(destination,), type="primary" if active else "secondary")
-        if active and len(pages) > 1:
-            with st.container(key="subnav", gap="small"):
-                for page in pages:
-                    st.button(page, key="cta_page_" + page, width="stretch",
-                              type="primary" if PAGE == page else "secondary", on_click=goto, args=(page,))
+if theme.NAME == "glass":
+    ocean.navigation(st, PAGE_LIST, PAGE, goto)
+else:
+    with st.sidebar:
+        st.markdown(theme.brand_html(), unsafe_allow_html=True)
+        for section, pages in NAV_GROUPS.items():
+            active = PAGE in pages
+            destination = P_PROFILE if section == "My profile" and st.session_state.get("calculated") else pages[0]
+            st.button(section, key="cta_group_" + pages[0], width="stretch",
+                      on_click=goto, args=(destination,), type="primary" if active else "secondary")
+            if active and len(pages) > 1:
+                with st.container(key="subnav", gap="small"):
+                    for page in pages:
+                        st.button(page, key="cta_page_" + page, width="stretch",
+                                  type="primary" if PAGE == page else "secondary", on_click=goto, args=(page,))
 
 QKEY = "q_{}".format
 
@@ -952,7 +955,13 @@ if PAGE == P_DIRECTORY:
     directory(get_catalog, shortlist_df, P_CMP, P_RESEARCH)
 elif PAGE == P_DASH:
     s, runs = stats()
-    if risk is None:
+    if theme.NAME == "glass":
+        ocean.dashboard(st, risk, alloc, feas, suit, goto)
+        if risk is None:
+            example_picker()
+            with st.expander("Assumptions and limitations"):
+                st.write(DISCLAIMER)
+    elif risk is None:
         st.markdown(theme.landing_html(), unsafe_allow_html=True)
         with st.container(horizontal=True):
             st.button("Resume assessment" if st.session_state.get("wiz_step") else "Start assessment", type="primary", on_click=goto, args=(P_ASMT, None, "wizard"), key="cta_start")
@@ -1721,11 +1730,11 @@ elif PAGE == P_GUIDE:
         for r_ in REVIEW_TRIGGER_TEXT:
             st.write("• " + r_)
     with t_s:
-        opts = {"Luxury Investment Banking (default)": "banking", "Noir & yellow": "noir", "Indigo night": "indigo", "Roadmap navy": "roadmap_dark", "Midnight blue": "midnight"}
+        opts = {"Ocean glass (default)": "glass", "Luxury Investment Banking": "banking", "Noir & yellow": "noir", "Indigo night": "indigo", "Roadmap navy": "roadmap_dark", "Midnight blue": "midnight"}
         def change_palette():
             st.session_state["palette"] = opts[st.session_state["palette_choice"]]
 
         st.session_state.setdefault("palette_choice", next(
             (label for label, name in opts.items() if name == theme.NAME), next(iter(opts))))
         st.selectbox("Colour palette", list(opts), key="palette_choice", on_change=change_palette)
-        st.caption("Your selection applies across this session. The default pairs midnight navy with champagne gold and ivory.")
+        st.caption("Your selection applies across this session. Ocean glass uses a blue backdrop and translucent panels.")
