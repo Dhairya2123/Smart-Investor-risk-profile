@@ -11,8 +11,13 @@ import plotly.io as pio
 
 import os
 
-# name -> tokens. Pick one with the SI_THEME environment variable (or Streamlit secret); default "banking".
+# name -> tokens. Pick one with the SI_THEME environment variable (or Streamlit secret); default "glass".
 PALETTES: dict[str, dict[str, str]] = {
+    "glass": dict(label="Ocean glass", base="light", navy="#082743", mid="#135577",
+                  primary="#006d91", dark="#004d73", soft="#159573", accent="#ca6516",
+                  bg="#dbeefa", card="#f2faff", ink="#09243c", muted="#38566b", border="#bad5e6",
+                  sky="#356ade", red="#b42a42", green="#05715b", note_bg="#e9f8ff",
+                  note_fg="#23455c", note_bd="#a3cddc", hero_sub="#daefff"),
     "banking": dict(label="Luxury Investment Banking", base="dark", navy="#07121F", mid="#18334A",
                     primary="#D6B77D", dark="#BD985A", soft="#86BBAE", accent="#E3997A",
                     bg="#091522", card="#102338", ink="#F6F1E7", muted="#AFBDCA", border="#2B4054",
@@ -119,7 +124,7 @@ def use(name: str) -> None:
     """
 
 
-NAME = os.environ.get("SI_THEME", "banking")
+NAME = os.environ.get("SI_THEME", "glass")
 use(NAME)
 
 
@@ -136,8 +141,8 @@ def register_plotly_template() -> None:
 def apply(st, name: str | None = None) -> None:
     """Inject the stylesheet and make the Plotly template the default. Call once, right after set_page_config.
 
-    name=None uses SI_THEME or the default "banking" (dark). The app's base theme is dark, so dark palettes are the supported choices."""
-    chosen = name or os.environ.get("SI_THEME", "banking")
+    name=None uses SI_THEME or the default "glass"."""
+    chosen = name or os.environ.get("SI_THEME", "glass")
     use(chosen)
     register_plotly_template()
     st.html(CSS)
@@ -146,6 +151,15 @@ def apply(st, name: str | None = None) -> None:
         from .banking import BANKING_CSS
         st.html(BANKING_CSS)
     st.html(workspace_css())
+    if NAME == "glass":
+        from .ocean import STYLE
+        st.html(STYLE)
+    elif P["base"] == "dark":
+        st.html(f"""<style>.stApp, .stApp [data-testid="stMain"] {{color:{INK}}}
+        .stApp [data-testid="stMain"] :is(h1,h2,h3,h4,label,p,summary) {{color:inherit}}
+        .stApp [data-testid="stMain"] :is([data-baseweb],button,[data-testid="stAlert"]) {{color:#102941}}
+        .stApp [data-testid="stMain"] button[kind="primary"] {{color:{P.get('on_primary','#fff')}}}
+        </style>""")
 
 
 def hero_html(title: str, subtitle: str, badges: list[str]) -> str:
