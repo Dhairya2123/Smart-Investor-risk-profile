@@ -55,7 +55,7 @@ st.set_page_config(page_title="Smart Investor Risk Profile", page_icon=":materia
 _BUTTON_KEYS = ("FormSubmitter", "cta_", "res_", "dl_", "need_", "ov_tpl", "del_btn", "del_all", "save_all", "rep_pdf", "rep_md", "edit_sec_")
 # Keep every widget value when its page or wizard step is not on screen (Streamlit drops unrendered widget state otherwise).
 for _k in list(st.session_state.keys()):
-    if "edit" in _k or _k.endswith("_up") or _k.startswith(_BUTTON_KEYS):
+    if _k.startswith("meeting_") or "edit" in _k or _k.endswith("_up") or _k.startswith(_BUTTON_KEYS):
         continue
     try:
         st.session_state[_k] = st.session_state[_k]
@@ -334,6 +334,7 @@ def _save_draft():
 
 
 def _calculate():
+    st.session_state["review_revision"] = st.session_state.get("review_revision", 0) + 1
     st.session_state["calculated"] = True
     st.session_state["asmt_view"] = "results"
     st.session_state["nav"] = P_PROFILE
@@ -550,12 +551,77 @@ if "score_context" in st.session_state and (risk is None or st.session_state["sc
         st.session_state.pop(key, None)
 
 
-def report_markdown():
+CREDENTIAL = "Dhairya Anand · NISM Series V-A certified · Mutual Fund Distributors"
+SCOPE = "Planning tool only. AMFI registration and EUIN are unverified here. No transactions or investment advice."
+
+
+def plan_value(initial, sip, months, gross, ter):
+    """Annual percentage inputs. Approximate TER drag and month-end contributions."""
+    factor = (1 + (gross - ter) / 100) ** (1 / 12)
+    balance = initial
+    for _ in range(months):
+        balance = balance * factor + sip
+    return balance
+
+
+def discussion_review():
+    prefix = f"meeting_{st.session_state.get('review_revision', 0)}_"
+    lines = ["## Investor discussion", CREDENTIAL, SCOPE]
+    if st.session_state.get("example_name"):
+        lines.append("Fictional example only.")
+    st.caption(CREDENTIAL)
+    st.caption(SCOPE)
+    with st.expander("Direct vs Regular · compare plan costs"):
+        st.write("Use both expense ratios for the same scheme, option and date. Regular plans include distribution costs. The gap does not measure the distributor's commission.")
+        st.caption("[AMFI plan guide](https://www.amfiindia.com/investor/knowledge-center-info?zoneName=DirectPlan) · Use the AMC's published total expense ratios (TER).")
+        left, right = st.columns(2)
+        initial = left.number_input("Starting amount (₹)", min_value=0.0, value=float(goal.current_investments), key=prefix+"initial")
+        sip = right.number_input("Monthly SIP (₹)", min_value=0.0, value=float(goal.monthly_contribution), key=prefix+"sip")
+        months = left.number_input("Months", 1, 1200, min(1200, max(1, round(goal.horizon_years*12))), key=prefix+"months")
+        gross = right.number_input("Assumed annual return before expenses (%)", -90.0, 50.0, value=None, key=prefix+"gross")
+        direct = left.number_input("Direct TER (%)", 0.0, 9.0, value=None, format="%.4f", key=prefix+"direct")
+        regular = right.number_input("Regular TER (%)", 0.0, 9.0, value=None, format="%.4f", key=prefix+"regular")
+        code = left.text_input("AMFI scheme code for reference", max_chars=12, key=prefix+"code").strip()
+        asof = right.date_input("TER as of", value=None, max_value=date.today(), key=prefix+"date")
+        if None in (gross, direct, regular, asof) or not code:
+            st.caption("Enter all fields to include this comparison in the report.")
+        elif not code.isascii() or not code.isdigit() or int(code) == 0:
+            st.warning("Enter a positive numeric scheme code.")
+        elif regular <= direct:
+            st.warning("Check the plan labels and figures. Regular TER should exceed Direct TER.")
+        elif not (initial or sip):
+            st.warning("Enter a starting amount or SIP.")
+        else:
+            dv, rv = [plan_value(initial, sip, months, gross, t) for t in (direct, regular)]
+            note = ("Illustration only. Annual net return approximated as gross return minus TER, compounded monthly with month-end SIPs. Fixed rates. Taxes and exit loads excluded. Other projections are unchanged.")
+            st.metric("Illustrative difference at the end", f"₹{dv-rv:,.2f}")
+            st.write(f"Direct ₹{dv:,.2f} · Regular ₹{rv:,.2f}")
+            st.caption(note)
+            lines.extend(["## Plan costs (user inputs, unverified)",
+                          f"Scheme reference {code}, TER dated {asof}. Starting INR {initial:,.2f}, monthly INR {sip:,.2f} for {months} months at {gross:g}% gross annually.",
+                          f"Direct ({direct:g}% TER) INR {dv:,.2f}. Regular ({regular:g}% TER) INR {rv:,.2f}. Difference INR {dv-rv:,.2f}.", note])
+    with st.expander("Discussion checklist · include status in report"):
+        st.write(f"{suit.status} · {suit.headline}")
+        st.caption("Manual notes for this report view. Download before leaving this section. Entries reset when you leave. Checks do not change suitability or authorise a sale.")
+        checks = ["Goal, time horizon and cash needs discussed",
+                  "Loss capacity and downside scenarios reviewed",
+                  "Current scheme Riskometer and portfolio risks reviewed",
+                  "Direct and Regular costs, commissions and conflicts explained",
+                  "Exit load, lock-in and tax implications discussed"]
+        done = [st.checkbox(item, key=prefix+str(i)) for i, item in enumerate(checks)]
+        st.caption(f"{len(checks)-sum(done)} open · Next profile review {risk.next_review:%d %b %Y}")
+        lines.append("## Discussion checklist (self-reported)")
+        lines.extend(f"- {'Reviewed' if flag else 'Open'}: {item}" for item, flag in zip(checks, done))
+    return "\n\n".join(lines)
+
+
+def report_markdown(discussion):
     note = (f"equity {assumptions['equity']['return']:.1%} / debt {assumptions['debt']['return']:.1%} / cash {assumptions['cash']['return']:.1%} "
             f"assumed annual returns; volatilities {assumptions['equity']['vol']:.1%} / {assumptions['debt']['vol']:.1%} / {assumptions['cash']['vol']:.1%}; "
             f"inflation {goal.inflation_rate:.1%} (applied only if the goal rises with inflation).")
     extras = (st.session_state.get("extra_sections_pb", []) + st.session_state.get("extra_sections", []) + st.session_state.get("extra_sections_sc", [])
               + st.session_state.get("extra_sections_el", []) + st.session_state.get("extra_sections_mon", []))
+    extras.append(discussion)
     return build_report(risk, alloc, feas, crashes, impacts, note, shortlist_df, st.session_state.get("fund_table"), st.session_state.get("data_note", ""),
                         st.session_state.get("investor_ref", ""), extras, suitability=suit, health=health, data_as_of=st.session_state.get("data_as_of", ""))
 
@@ -978,6 +1044,8 @@ elif PAGE == P_DASH:
         with st.container(horizontal=True):
             st.button("Review my profile", on_click=goto, args=(P_PROFILE,), type="primary")
             st.button("View report", on_click=goto, args=(P_REPORT,), key="cta_report")
+    st.caption(CREDENTIAL)
+    st.caption(SCOPE)
     if not runs.empty or any(s.values()):
         with st.expander("Saved activity"):
             for col, (title, field) in zip(st.columns(4), [("Profiles","active_profiles"), ("Assessments","assessments"), ("Reviews due","reviews_due"), ("Reports","reports")]):
@@ -1124,7 +1192,7 @@ elif PAGE == P_REPORT:
                 st.plotly_chart(theme.radar_fig({"Risk tolerance": risk.tolerance, "Risk capacity": risk.capacity, "Risk required": risk.required,
                                                  "Overall": risk.overall}), theme=None, width="stretch")
             with r2:
-                st.markdown(f'<div class="si-panel"><h4>Investment recommendation (illustrative)</h4><span class="si-pill">{risk.profile}</span><p style="margin-top:10px">'
+                st.markdown(f'<div class="si-panel"><h4>Illustrative allocation</h4><span class="si-pill">{risk.profile}</span><p style="margin-top:10px">'
                             f'A {risk.profile.lower()} mix of about {alloc.equity:.0%} equity, {alloc.debt:.0%} debt and {alloc.cash:.0%} cash matches your profile and horizon. '
                             'It is a starting point for research, not an instruction.</p></div>', unsafe_allow_html=True)
                 d = px.pie(names=["Equity funds", "Debt funds", "Cash"], values=[alloc.equity, alloc.debt, alloc.cash], hole=0.6, color_discrete_sequence=[theme.TEAL, theme.SKY, theme.TEAL_LIGHT])
@@ -1153,7 +1221,7 @@ elif PAGE == P_REPORT:
         if view == "Strategy":
             s1, s2 = st.columns([1.5, 1])
             with s1:
-                st.markdown('<div class="si-panel"><h4>💡 Your personalised investment strategy</h4><ul class="si-check">' +
+                st.markdown('<div class="si-panel"><h4>💡 Investment scenarios to discuss</h4><ul class="si-check">' +
                             "".join(f"<li>{p}</li>" for p in strategy_points()) + "</ul></div>", unsafe_allow_html=True)
             with s2:
                 st.markdown(f'<div class="si-panel"><h4>Your financial goal</h4>Goal: ₹{goal.goal_amount:,.0f} (today)<br>Time horizon: {goal.horizon_years:g} years<br>'
@@ -1162,7 +1230,7 @@ elif PAGE == P_REPORT:
             for x in REVIEW_TRIGGER_TEXT:
                 st.write("• " + x)
         if view == "Report & export":
-            md = report_markdown()
+            md = report_markdown(discussion_review())
             with st.expander("Preview the full report", expanded=False):
                 st.markdown(md)
             d1, d2, d3 = st.columns(3)
