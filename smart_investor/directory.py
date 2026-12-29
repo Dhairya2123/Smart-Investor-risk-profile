@@ -84,7 +84,7 @@ def directory(get_catalog, shortlist, comparison, research):
     view["date"] = view.date.dt.strftime("%Y-%m-%d")
     view.columns = ["Code","Scheme","NAV (INR)","NAV date","Fund house","Category","Plan","Option","ISIN","Reinvestment ISIN"]
     detail = st.checkbox("Show all identifiers and plan details")
-    st.dataframe(view if detail else view[["Scheme", "NAV (INR)", "NAV date", "Category"]], hide_index=True, width="stretch", height=360)
+    st.dataframe(view if detail else view[["Fund house", "Scheme", "Code", "Plan", "Option", "NAV (INR)", "NAV date", "Category"]], hide_index=True, width="stretch", height=360)
     st.download_button("Download filtered directory", view.assign(Source=source).to_csv(index=False).encode("utf-8-sig"),
                        "fund_directory.csv", "text/csv", key="dl_directory")
     choices = {f"{r.name} ({r.code})": r.code for r in df.itertuples()}

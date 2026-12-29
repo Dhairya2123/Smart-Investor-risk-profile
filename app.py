@@ -32,7 +32,7 @@ from smart_investor import scheme_catalog as sch
 from smart_investor import scorecard as sc
 from smart_investor import sector_analysis as sa
 from smart_investor import technicals as tech
-from smart_investor import theme, ocean
+from smart_investor import theme, ocean, review
 from smart_investor.config import DISCLOSURES, LIMITATIONS, METHODOLOGY_VERSION, PRODUCT_NAME, REVIEW_TRIGGER_TEXT
 from smart_investor.export import build_bundle
 from smart_investor.funds_catalog import CATEGORIES, VERIFY_NOTE, hybrid_alternatives, profile_matrix, shortlist
@@ -50,12 +50,12 @@ from smart_investor.directory import directory
 from smart_investor.samples import BRIEF_EXAMPLES
 from smart_investor.suitability import assess_suitability
 
-st.set_page_config(page_title="Smart Investor Risk Profile", page_icon=":material/account_balance:", layout="wide")
+st.set_page_config(page_title="Smart Investor Risk Profile", page_icon=":material/account_balance:", layout="wide", initial_sidebar_state="collapsed")
 
 _BUTTON_KEYS = ("FormSubmitter", "cta_", "res_", "dl_", "need_", "ov_tpl", "del_btn", "del_all", "save_all", "rep_pdf", "rep_md", "edit_sec_")
 # Keep every widget value when its page or wizard step is not on screen (Streamlit drops unrendered widget state otherwise).
 for _k in list(st.session_state.keys()):
-    if "edit" in _k or _k.endswith("_up") or _k.startswith(_BUTTON_KEYS):
+    if "edit" in _k or _k.endswith(("_up", "_ubf")) or _k.startswith(_BUTTON_KEYS):
         continue
     try:
         st.session_state[_k] = st.session_state[_k]
@@ -69,6 +69,8 @@ if "session_id" not in st.session_state:
 PAGE_LIST = ["Dashboard", "Risk Assessment", "Risk Profile", "Financial Health", "Fund Directory", "MF Research", "Fund Comparison",
              "Portfolio Builder", "Reports", "Monitoring", "Saved & Profiles", "Guide & Settings"]
 P_DASH, P_ASMT, P_PROFILE, P_FIN, P_DIRECTORY, P_RESEARCH, P_CMP, P_PORT, P_REPORT, P_MON, P_PROFILES, P_GUIDE = PAGE_LIST
+P_SECTORS, P_CYCLES, P_IPS = "Sectors", "Cycles", "Investment Policy Statement"
+PAGE_LIST.extend([P_SECTORS, P_CYCLES, P_IPS])
 if st.session_state.get("nav") not in PAGE_LIST:
     # Preserve the current screen when upgrading from emoji-prefixed labels.
     previous = st.session_state.get("nav", "").split("  ", 1)[-1]
@@ -89,8 +91,9 @@ NAV_GROUPS = {
     "Dashboard": (P_DASH,),
     "My profile": (P_ASMT, P_PROFILE, P_FIN),
     "Funds": (P_DIRECTORY, P_RESEARCH, P_CMP),
+    "Sector research": (P_SECTORS, P_CYCLES),
     "Portfolio": (P_PORT, P_MON),
-    "Reports & records": (P_REPORT, P_PROFILES),
+    "Reports & records": (P_REPORT, P_IPS, P_PROFILES),
     "Guide & Settings": (P_GUIDE,),
 }
 if theme.NAME == "glass":
@@ -109,10 +112,8 @@ else:
                         st.button(page, key="cta_page_" + page, width="stretch",
                                   type="primary" if PAGE == page else "secondary", on_click=goto, args=(page,))
 
-QKEY = "q_{}".format
+review.navigation(st, PAGE, goto)
 
-
-# ------------------------------------------------------------------ reusable data-source picker
 QKEY = "q_{}".format
 
 
@@ -498,30 +499,7 @@ def open_ips():
 
 
 def policy_statement():
-    example = st.session_state.get("example_name")
-    lines = [
-        "# Investment Policy Statement",
-        f"Planning draft | {date.today():%d %b %Y} | {risk.profile}",
-        *(["Fictional example · " + example] if example else []),
-        "## Objective and cash flows",
-        ", ".join(a.get("purposes") or []) or "Fund the stated financial goal",
-        f"Target at year {goal.horizon_years:g}: INR {feas.target:,.0f}. "
-        f"Starting investments: INR {goal.current_investments:,.0f}. Monthly contribution: INR {goal.monthly_contribution:,.0f}.",
-        f"Base projection: INR {feas.base_value:,.0f} at an assumed {feas.assumed_return:.1%} per year. "
-        f"Projected shortfall: INR {feas.shortfall:,.0f}. Returns are uncertain.",
-        "## Risk and liquidity limits",
-        f"Tolerance: {risk.tolerance_level}. Capacity: {risk.capacity_level}. "
-        f"Effective investment horizon: {risk.liquidity_horizon:g} years.",
-        suit.headline, *("- " + item for item in suit.actions),
-        "## Illustrative allocation",
-        f"Equity {alloc.equity:.1%} / Debt {alloc.debt:.1%} / Cash {alloc.cash:.1%}",
-        "Reserve near-term withdrawals before investing. Review tax, legal and individual restrictions separately.",
-        "## Monitoring and rebalancing",
-        f"Next review: {risk.next_review:%d %b %Y}. Compare actual weights with targets and review deviations before trading.",
-        *("- " + item for item in REVIEW_TRIGGER_TEXT),
-        DISCLAIMER,
-    ]
-    return "\\n\\n".join(lines)
+    return review.policy_text(st, risk, alloc, feas, suit, a.get("purposes"), REVIEW_TRIGGER_TEXT, DISCLAIMER)
 
 
 def need_assessment(key: str = "need"):
@@ -982,14 +960,21 @@ if st.session_state.get("example_name"):
         if PAGE != P_ASMT or st.session_state.get("wiz_step") != 1:
             st.button("Change example", key="cta_change_example", on_click=goto, args=(P_ASMT, 1, "wizard"))
 
-if PAGE == P_DIRECTORY:
+if PAGE == P_IPS:
+    if risk is None:
+        need_assessment("policy")
+    else:
+        review.policy(st, policy_statement(), PDF_AVAILABLE)
+elif PAGE in (P_SECTORS, P_CYCLES):
+    review.sectors(st, PAGE, pick_data, risk, suit, goto)
+elif PAGE == P_DIRECTORY:
     header("Fund Directory", "Indian mutual funds by scheme code, AMC and published NAV date.")
     directory(get_catalog, shortlist_df, P_CMP, P_RESEARCH)
 elif PAGE == P_DASH:
-    with st.container(horizontal=True):
+    with st.expander("More research and reporting tools"):
         st.button("Explore funds & sectors", key="cta_explore", on_click=goto, args=(P_RESEARCH,))
         st.button("Investment Policy Statement", key="cta_ips", on_click=open_ips)
-    st.caption("Research is open to everyone. Calculate your profile for personalised fund categories and a draft IPS.")
+        st.caption("Research is open to everyone. Calculate your profile for personalised fund categories and a draft IPS.")
     s, runs = stats()
     if theme.NAME == "glass":
         ocean.dashboard(st, risk, alloc, feas, suit, goto)
@@ -1154,9 +1139,7 @@ elif PAGE == P_REPORT:
         choices = ['Report & export', 'Investment Policy Statement', 'Risk analysis', 'Liquidity', 'Financial health', 'Goals & objectives', 'Strategy']
         view = st.selectbox("Report section", choices, key="report_view")
         if view == "Investment Policy Statement":
-            ips = policy_statement()
-            st.markdown(ips)
-            st.download_button("Download IPS", ips, file_name="Investment_Policy_Statement.md", mime="text/markdown", key="dl_ips")
+            review.policy(st, policy_statement(), PDF_AVAILABLE)
         if view == "Risk analysis":
             r1, r2 = st.columns([1.2, 1])
             with r1:
@@ -1287,7 +1270,10 @@ elif PAGE in (P_RESEARCH, P_CMP):
         st.subheader("Mutual-fund comparison")
         for key in ("fund_table", "export_navs", "data_note", "dq_fund"):
             st.session_state.pop(key, None)
-        navs, bench, meta, data_note = pick_data("fund", "fund")
+        with st.expander("Choose schemes, benchmark and factsheet inputs", expanded=not st.session_state.get("fund_pick")):
+            navs, bench, meta, data_note = pick_data("fund", "fund")
+        if navs:
+            review.scheme(st, navs, bench, meta, data_note)
         dq_panel("fund", navs, meta, data_note)
 
         if len(navs) >= 1:
