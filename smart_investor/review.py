@@ -244,22 +244,26 @@ def sectors(st, page, pick_data, risk, suit, goto):
     fundamentals(st, name, s, risk, suit, demo)
 
 
-def policy(st, risk, alloc, feas, suit, pdf_available):
+def policy_text(st, risk, alloc, feas, suit, purposes, triggers, disclaimer):
     goal = risk.goal
     low, high = EQUITY_BANDS[risk.profile]
     cap = min(high, equity_cap_for_horizon(risk.liquidity_horizon))
     ref = st.session_state.get("example_name") or st.session_state.get("investor_ref") or "Current assessment"
     ref = " ".join(str(ref).split())
     example = "Fictional example · " if st.session_state.get("example_name") else ""
-    text = f"""# Investment Policy Statement
+    objective = ", ".join(purposes or []) or "Fund the stated financial goal"
+    actions = "\n".join("- " + item for item in [*suit.actions, *triggers])
+    return f"""# Investment Policy Statement
 Draft for review · {example}{ref} · {date.today():%d %b %Y}
 
-## 01  Objective
+## 01  Objective and cash flows
+{objective}
+
 Fund INR {feas.target:,.0f} in {goal.horizon_years:g} years with INR {goal.current_investments:,.0f} invested and INR {goal.monthly_contribution:,.0f} contributed monthly.
-Inflation adjustment: {format(goal.inflation_rate, '.1%') if goal.inflation_linked else 'fixed target'}. Illustrative return {feas.assumed_return:.2%} a year. Projected shortfall INR {feas.shortfall:,.0f}.
+Inflation adjustment: {format(goal.inflation_rate, '.1%') if goal.inflation_linked else 'fixed target'}. Illustrative return {feas.assumed_return:.2%} a year. Base projection INR {feas.base_value:,.0f}. Projected shortfall INR {feas.shortfall:,.0f}.
 
 ## 02  Risk and constraints
-{risk.profile} · Capacity {risk.capacity:.0f}/100 · Tolerance {risk.tolerance:.0f}/100 · Liquidity horizon {risk.liquidity_horizon:g} years.
+{risk.profile} · Capacity {risk.capacity:.0f}/100 ({risk.capacity_level}) · Tolerance {risk.tolerance:.0f}/100 ({risk.tolerance_level}) · Liquidity horizon {risk.liquidity_horizon:g} years.
 
 **{suit.status}** · {suit.headline}
 
@@ -280,12 +284,17 @@ Equity range {min(low, cap):.1%} to {cap:.1%}. Maintain at least {MIN_CASH[risk.
 - Check drift quarterly and use contributions first. Review costs, taxes and liquidity before switching.
 - Reassess after changes to income, goals or loss capacity. Next scheduled review {risk.next_review:%d %b %Y}.
 
+{actions}
+
 Investor signature __________________    Adviser __________________    Date __________
 
-Planning draft only. Returns are uncertain and losses are possible."""
+{disclaimer}"""
+
+
+def policy(st, text, pdf_available):
     with st.container(border=True):
         st.markdown(text)
-    st.download_button("Download IPS", text, "investment_policy.md", key="dl_policy")
+    st.download_button("Download IPS", text, "investment_policy.md", key="dl_ips")
     if pdf_available:
         from .pdf_report import markdown_to_pdf
         st.download_button("Save IPS as PDF", markdown_to_pdf(text, title="Investment Policy Statement"),

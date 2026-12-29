@@ -28,6 +28,11 @@ class ReviewTests(unittest.TestCase):
         app.button(key="cta_review_IPS").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(len(app.get("download_button")), 2)
+        app.session_state["nav"] = "Reports"
+        app.session_state["report_view"] = "Investment Policy Statement"
+        app.run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.get("download_button")), 2)
         app.session_state["cycle_mode"] = "Fictional demo"
         app.button(key="cta_review_Sectors").click().run()
         self.assertFalse(app.exception)
