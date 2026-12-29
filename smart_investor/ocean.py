@@ -90,8 +90,8 @@ STYLE = """<style>
 def navigation(st, pages, current, goto):
     icons = ("space_dashboard", "assignment", "person", "health_and_safety", "folder_open",
              "query_stats", "compare_arrows", "work_outline", "description", "monitoring",
-             "bookmarks", "settings")
-    groups = {0: "Overview", 1: "Investor", 4: "Mutual funds", 7: "Portfolio", 10: "Workspace"}
+             "bookmarks", "settings", "bar_chart", "timeline", "description")
+    groups = {0: "Overview", 1: "Investor", 4: "Mutual funds", 7: "Portfolio", 10: "Workspace", 12: "Research & policy"}
     with st.sidebar:
         st.html('<div class="o-brand"><b>SI</b><div>Smart Investor<small>Risk &amp; portfolio</small></div></div>')
         for idx, (page, icon) in enumerate(zip(pages, icons)):
@@ -180,7 +180,10 @@ def dashboard(st, risk, alloc, feas, suit, goto):
         else:
             st.button("View report", on_click=goto, args=("Reports",), key="cta_report")
             st.button("Review my profile", on_click=goto, args=("Risk Profile",), type="primary")
-    st.markdown(overview(risk, alloc, feas).replace("\n", ""), unsafe_allow_html=True)
+    from .review import overview_panel
+    overview_panel(st, risk, alloc, feas)
+    with st.expander("Projection, risk scores and assumptions"):
+        st.markdown(overview(risk, alloc, feas).replace("\n", ""), unsafe_allow_html=True)
     if not preview:
         st.markdown(f"**{suit.status}** · {suit.headline}")
         st.caption(f"Next review · {risk.next_review:%d %b %Y}")
