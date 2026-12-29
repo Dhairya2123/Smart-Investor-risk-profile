@@ -492,6 +492,38 @@ if risk is not None:
     suit = assess_suitability(risk, feas, health)
 
 
+def open_ips():
+    goto(P_REPORT)
+    st.session_state["report_view"] = "Investment Policy Statement"
+
+
+def policy_statement():
+    example = st.session_state.get("example_name")
+    lines = [
+        "# Investment Policy Statement",
+        f"Planning draft | {date.today():%d %b %Y} | {risk.profile}",
+        *(["Fictional example · " + example] if example else []),
+        "## Objective and cash flows",
+        ", ".join(a.get("purposes") or []) or "Fund the stated financial goal",
+        f"Target at year {goal.horizon_years:g}: INR {feas.target:,.0f}. "
+        f"Starting investments: INR {goal.current_investments:,.0f}. Monthly contribution: INR {goal.monthly_contribution:,.0f}.",
+        f"Base projection: INR {feas.base_value:,.0f} at an assumed {feas.assumed_return:.1%} per year. "
+        f"Projected shortfall: INR {feas.shortfall:,.0f}. Returns are uncertain.",
+        "## Risk and liquidity limits",
+        f"Tolerance: {risk.tolerance_level}. Capacity: {risk.capacity_level}. "
+        f"Effective investment horizon: {risk.liquidity_horizon:g} years.",
+        suit.headline, *("- " + item for item in suit.actions),
+        "## Illustrative allocation",
+        f"Equity {alloc.equity:.1%} / Debt {alloc.debt:.1%} / Cash {alloc.cash:.1%}",
+        "Reserve near-term withdrawals before investing. Review tax, legal and individual restrictions separately.",
+        "## Monitoring and rebalancing",
+        f"Next review: {risk.next_review:%d %b %Y}. Compare actual weights with targets and review deviations before trading.",
+        *("- " + item for item in REVIEW_TRIGGER_TEXT),
+        DISCLAIMER,
+    ]
+    return "\\n\\n".join(lines)
+
+
 def need_assessment(key: str = "need"):
     st.info("Complete the assessment first. It takes a few minutes, and your answers stay in this session.")
     st.button("Start assessment →", type="primary", on_click=goto, args=(P_ASMT, None, "wizard"), key=f"need_{key}")
@@ -954,6 +986,10 @@ if PAGE == P_DIRECTORY:
     header("Fund Directory", "Indian mutual funds by scheme code, AMC and published NAV date.")
     directory(get_catalog, shortlist_df, P_CMP, P_RESEARCH)
 elif PAGE == P_DASH:
+    with st.container(horizontal=True):
+        st.button("Explore funds & sectors", key="cta_explore", on_click=goto, args=(P_RESEARCH,))
+        st.button("Investment Policy Statement", key="cta_ips", on_click=open_ips)
+    st.caption("Research is open to everyone. Calculate your profile for personalised fund categories and a draft IPS.")
     s, runs = stats()
     if theme.NAME == "glass":
         ocean.dashboard(st, risk, alloc, feas, suit, goto)
@@ -1115,8 +1151,12 @@ elif PAGE == P_REPORT:
     if risk is None:
         need_assessment()
     else:
-        choices = ['Report & export', 'Risk analysis', 'Liquidity', 'Financial health', 'Goals & objectives', 'Strategy']
+        choices = ['Report & export', 'Investment Policy Statement', 'Risk analysis', 'Liquidity', 'Financial health', 'Goals & objectives', 'Strategy']
         view = st.selectbox("Report section", choices, key="report_view")
+        if view == "Investment Policy Statement":
+            ips = policy_statement()
+            st.markdown(ips)
+            st.download_button("Download IPS", ips, file_name="Investment_Policy_Statement.md", mime="text/markdown", key="dl_ips")
         if view == "Risk analysis":
             r1, r2 = st.columns([1.2, 1])
             with r1:
@@ -1195,6 +1235,12 @@ elif PAGE in (P_RESEARCH, P_CMP):
     if PAGE == P_RESEARCH:
         header("Fund research", "Check the NAV date before comparing schemes.")
         choices = ['Fund categories', 'Sectors & dry periods', 'Fund scorecard', 'Data quality']
+        if risk is not None:
+            choices.append("Personalised fund categories")
+            st.button("View my IPS", key="cta_research_ips", on_click=open_ips)
+        else:
+            st.caption("Explore without a questionnaire. Calculate your profile to unlock personalised categories and an IPS.")
+            st.button("Start assessment", key="cta_research_profile", on_click=goto, args=(P_ASMT, None, "wizard"))
         if sector_strategy.eligible(risk):
             choices.insert(1, "Sector switch review")
         view = st.selectbox("Research tool", choices, key="research_view")
@@ -1204,6 +1250,14 @@ elif PAGE in (P_RESEARCH, P_CMP):
         header("Fund Comparison", "Side-by-side comparison of comparable schemes (same category, plan type and option).")
     if PAGE == P_RESEARCH:
         if view == "Fund categories":
+            st.dataframe(pd.DataFrame([
+                {"Category": c.name, "Asset class": c.sleeve.title(), "Role": c.role,
+                 "Indicative risk": c.risk_note, "Search term": c.search}
+                for c in CATEGORIES.values()
+            ]), hide_index=True, width="stretch")
+            st.caption(VERIFY_NOTE)
+            st.button("Browse all funds", key="cta_all_funds", on_click=goto, args=(P_DIRECTORY,))
+        if view == "Personalised fund categories":
             st.button("Browse matching funds in Fund Directory", key="cta_research_dir", on_click=goto, args=(P_DIRECTORY,))
             if risk is None:
                 need_assessment('cat')
@@ -1297,14 +1351,14 @@ elif PAGE in (P_RESEARCH, P_CMP):
             dq_panel("sec", s_navs, s_meta, s_note)
             if len(s_navs) >= 1:
                 infl = st.number_input("Inflation for 'below inflation' test %", 0.0, 15.0, 6.0, 0.5, key="sec_infl") / 100
-                if risk is not None:
+                if risk is not None and st.checkbox("Apply my assessment to sector warnings", key="sec_profile"):
                     horizon = float(risk.liquidity_horizon)
                     tol_dd = TOLERABLE_DECLINE[inputs.answers["tolerable_decline"]]
                     st.caption(f"Using your questionnaire: horizon {horizon:g} years, tolerable decline about {tol_dd:.0%}.")
                 else:
                     c1, c2 = st.columns(2)
-                    horizon = float(c1.number_input("Your investment horizon (years)", 1, 40, 5, key="sec_h"))
-                    tol_dd = c2.slider("Temporary fall you could tolerate %", 5, 60, 20, key="sec_t") / 100
+                    horizon = float(c1.number_input("Scenario horizon (years)", 1, 40, 5, key="sec_h"))
+                    tol_dd = c2.slider("Scenario decline limit %", 5, 60, 20, key="sec_t") / 100
                 summ = sa.sector_summary(s_navs, s_bench, infl)
                 pct = ["CAGR", "Volatility", "Max drawdown", "% time >10% below peak", "Current drawdown", "% 1Y windows negative",
                        "% 3Y windows below inflation", "Worst year", "Best year", "% 1Y windows lagging benchmark"]
@@ -1317,7 +1371,7 @@ elif PAGE in (P_RESEARCH, P_CMP):
                            "below a prior peak; Moderate at 3 years / 30%. Trend is context only.")
                 warns = sa.horizon_warnings(summ, horizon, tol_dd)
                 if warns:
-                    with st.expander(f"Compared with your horizon and tolerance ({len(warns)} notes)", expanded=True):
+                    with st.expander(f"Horizon and decline comparison ({len(warns)} notes)", expanded=True):
                         for w in warns:
                             st.write("• " + w)
 
@@ -1434,8 +1488,10 @@ elif PAGE in (P_RESEARCH, P_CMP):
                     c1, c2 = st.columns(2)
                     infl2 = c1.number_input("Inflation %", 0.0, 15.0, 6.0, 0.5, key="sc_infl") / 100
                     rf2 = c2.number_input("Risk-free rate %", 0.0, 15.0, fa.DEFAULT_RF * 100, 0.25, key="sc_rf") / 100
-                    mode = st.radio("Ranking strategy", ["Investor profile", "Manual research"], horizontal=True,
-                                    index=0 if risk is not None else 1, key="ranking_mode")
+                    mode = "Manual research"
+                    if risk is not None:
+                        mode = st.radio("Ranking strategy", ["Manual research", "Investor profile"],
+                                        horizontal=True, key="ranking_mode")
                     if mode == "Investor profile":
                         profile_scorecard({n: f_navs[n] for n in chosen}, fs, f_bench, f_meta, infl2, rf2, sc_issues, f_note)
                     else:
